@@ -7,6 +7,8 @@
 //
 //   /sib                      show the current chain
 //   /sib save <name>          name it; this session then moves <name>
+//   /sib switch <chain-ish>   continue a sib chain in a new pi session
+//   /sib switch -f <name>     same, and move <name> as it goes
 //
 // Browse with the sib CLI (sib log, sib save -l). Install:
 //
@@ -20,6 +22,22 @@ import { buildSessionContext, convertToLlm } from "@earendil-works/pi-coding-age
 
 type Item = Record<string, string>;
 
+// A message or block loaded from a chain keeps its item (ITEM) and what
+// it mapped back to then (WAS). While it still maps to that, toItems
+// gives the item back as is: keys pi has no place for, raw tool
+// arguments, an item without a type all survive, so a loaded chain
+// continues on the same commits.
+const ITEM = "sib:item";
+const WAS = "sib:was";
+// system/developer items have no pi role; they load as this custom
+// message, which the model sees as a user message
+const SYS = "sib-system";
+
+function keep(src: any, it: Item, raw: boolean): Item {
+	if (raw || !src?.[ITEM] || src[WAS] !== JSON.stringify(it)) return it;
+	return src[ITEM];
+}
+
 function textOf(content: unknown): string {
 	if (typeof content === "string") return content;
 	if (!Array.isArray(content)) return "";
@@ -31,12 +49,12 @@ function textOf(content: unknown): string {
 
 // One pi LLM message -> sib items (Documentation/KeyFormat.rst).
 // Images are dropped: sib has no key for them yet.
-export function toItems(m: any): Item[] {
+export function toItems(m: any, raw = false): Item[] {
 	switch (m.role) {
 		case "user":
-			return [{ type: "message", role: "user", content: textOf(m.content) }];
+			return [keep(m, { type: "message", role: "user", content: textOf(m.content) }, raw)];
 		case "toolResult":
-			return [{ type: "function_call_output", call_id: m.toolCallId, content: textOf(m.content) }];
+			return [keep(m, { type: "function_call_output", call_id: m.toolCallId, content: textOf(m.content) }, raw)];
 		case "assistant": {
 			const model: string = m.responseModel ?? m.model;
 			const items: Item[] = [];
@@ -59,7 +77,7 @@ export function toItems(m: any): Item[] {
 					continue;
 				}
 				if (model) it["sib:model"] = model;
-				items.push(it);
+				items.push(keep(c, it, raw));
 			}
 			return items;
 		}
@@ -69,10 +87,105 @@ export function toItems(m: any): Item[] {
 	}
 }
 
+// sib items -> pi messages, the inverse of toItems. Assistant-side items
+// up to the next user message or call output form one response. Its
+// thinking is replayed only when the current model wrote it; pi drops
+// thinking from any other model.
+export function toMessages(items: Item[], cur: { provider: string; api: string; id: string } | undefined) {
+	const msgs: any[] = [];
+	const names = new Map<string, string>();
+	let asst: any = null;
+	const push = (m: any) => {
+		const back = m.role === "custom" ? [] : toItems(m, true);
+		if (m.role === "assistant") back.forEach((it, i) => (m.content[i][WAS] = JSON.stringify(it)));
+		else if (back.length) m[WAS] = JSON.stringify(back[0]);
+		msgs.push(m);
+	};
+	const flush = () => {
+		if (asst) push(asst);
+		asst = null;
+	};
+	let skipped = 0;
+
+	for (const it of items) {
+		const type = it.type ?? "message";
+		if (type === "message" && it.role === "user") {
+			flush();
+			push({ role: "user", content: it.content ?? "", timestamp: 0, [ITEM]: it });
+		} else if (type === "function_call_output") {
+			flush();
+			push({
+				role: "toolResult",
+				toolCallId: it.call_id,
+				toolName: names.get(it.call_id) ?? "",
+				content: [{ type: "text", text: it.content ?? "" }],
+				isError: false,
+				timestamp: 0,
+				[ITEM]: it,
+			});
+		} else if (type === "message" && it.role === "assistant") {
+			asst ??= newAssistant(it, cur);
+			asst.content.push({ type: "text", text: it.content ?? "", [ITEM]: it });
+		} else if (type === "function_call") {
+			asst ??= newAssistant(it, cur);
+			names.set(it.call_id, it.name);
+			let args: unknown = {};
+			try {
+				args = JSON.parse(it.content ?? "{}");
+			} catch {}
+			asst.content.push({ type: "toolCall", id: it.call_id, name: it.name, arguments: args, [ITEM]: it });
+		} else if (type === "reasoning") {
+			asst ??= newAssistant(it, cur);
+			const sig = it.encrypted_content
+				? JSON.stringify({
+						type: "reasoning",
+						...(it.id ? { id: it.id } : {}),
+						summary: it.summary ? [{ type: "summary_text", text: it.summary }] : [],
+						encrypted_content: it.encrypted_content,
+					})
+				: undefined;
+			asst.content.push({ type: "thinking", thinking: it.summary ?? it.content ?? "", thinkingSignature: sig, [ITEM]: it });
+		} else if (type === "message") {
+			flush();
+			push({ role: "custom", customType: SYS, content: it.content ?? "", display: true, details: { item: it }, timestamp: 0 });
+		} else {
+			skipped++;
+		}
+	}
+	flush();
+	return { msgs, skipped };
+}
+
+function newAssistant(it: Item, cur: { provider: string; api: string; id: string } | undefined) {
+	const model = it["sib:model"] ?? "";
+	const same = cur && cur.id === model;
+	return {
+		role: "assistant",
+		content: [] as any[],
+		api: same ? cur.api : "sib",
+		provider: same ? cur.provider : "sib",
+		model,
+		usage: {
+			input: 0,
+			output: 0,
+			cacheRead: 0,
+			cacheWrite: 0,
+			totalTokens: 0,
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+		},
+		stopReason: "stop",
+		timestamp: 0,
+	};
+}
+
 export function branchItems(entries: any[], leafId: string): string[] {
 	const { messages } = buildSessionContext(entries, leafId);
-	return convertToLlm(messages)
-		.flatMap((m) => toItems(m))
+	return messages
+		.flatMap((m: any) =>
+			m.role === "custom" && m.customType === SYS && m.content === m.details?.item?.content
+				? [m.details.item]
+				: convertToLlm([m]).flatMap((x) => toItems(x)),
+		)
 		.map((it) => JSON.stringify(it));
 }
 
@@ -180,12 +293,28 @@ export default function (pi: ExtensionAPI) {
 		await queue;
 	});
 
+	async function names(): Promise<string[]> {
+		const out = await sib(["save", "-l"]).catch(() => "");
+		return out
+			.split("\n")
+			.map((l) => l.replace(/^\*?\s*/, ""))
+			.filter(Boolean);
+	}
+
 	pi.registerCommand("sib", {
-		description: "sib: save",
-		getArgumentCompletions: (prefix) => {
+		description: "sib: save, switch <chain>",
+		// pi does not ask again after a completion is applied, and Tab
+		// after a space completes paths, so offer whole argument lines:
+		// one pick gives "switch <name>", not "switch " and a dead end
+		getArgumentCompletions: async (prefix) => {
 			const p = prefix.replace(/\s+/g, " ").trimStart();
+			const ns = await names();
 			const items = [
 				{ value: "save ", label: "save", description: "<name>: name this chain; this session moves it" },
+				...ns.map((n) => ({ value: `switch ${n}`, label: `switch ${n}` })),
+				...(p.startsWith("switch -")
+					? ns.map((n) => ({ value: `switch -f ${n}`, label: `switch -f ${n}`, description: "and move it" }))
+					: []),
 			].filter((i) => i.value.startsWith(p));
 			return items.length ? items : null;
 		},
@@ -209,10 +338,44 @@ export default function (pi: ExtensionAPI) {
 					setFollow(rest[0]);
 					return notify(`saved as ${rest[0]}`);
 				}
+
+				if (cmd === "switch" && (rest.length === 1 || (rest.length === 2 && rest[0] === "-f"))) {
+					const target = rest[rest.length - 1];
+					const name = rest.length === 2 ? target : null;
+					const commit = await sib(["rev-parse", target]);
+					if (name) await sib(["rev-parse", "--ref", target]);
+
+					// Already here: only start or stop moving the name
+					if (commit === head) {
+						await point(commit, name, `pi: switch to ${target}`);
+						setFollow(name);
+						return notify(name ? `following ${name}` : "detached");
+					}
+
+					const jsonl = await sib(["rev-jsonl", commit]);
+					const items = jsonl.split("\n").filter(Boolean).map((l) => JSON.parse(l) as Item);
+					await point(commit, name, `pi: switch to ${target}`);
+					const m = ctx.model as any;
+					const { msgs, skipped } = toMessages(items, m && { provider: m.provider, api: m.api, id: m.id });
+					await ctx.newSession({
+						parentSession: ctx.sessionManager.getSessionFile(),
+						setup: async (sm) => {
+							for (const msg of msgs) sm.appendMessage(msg);
+							sm.appendCustomEntry(FOLLOW, { name });
+						},
+						withSession: async (nctx) => {
+							nctx.ui.notify(
+								`switched to ${target}${skipped ? ` (${skipped} unknown item(s) left out)` : ""}`,
+								"info",
+							);
+						},
+					});
+					return;
+				}
 			} catch (e: any) {
 				return notify(e.message, "error");
 			}
-			notify("usage: /sib [save <name>]", "error");
+			notify("usage: /sib [save <name> | switch [-f] <chain-ish>]", "error");
 		},
 	});
 }
