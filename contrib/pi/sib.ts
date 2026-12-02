@@ -12,6 +12,9 @@
 //   /sib rewind               go back before an earlier prompt, to edit
 //                             and resend it (like /tree, prompts only)
 //
+//   pi --sib <chain-ish>      start on a sib chain; a name (or HEAD
+//                             following one) is followed
+//
 // Browse with the sib CLI (sib log, sib save -l). Install:
 //
 //   ln -s "$PWD/contrib/pi/sib.ts" ~/.pi/agent/extensions/sib.ts
@@ -285,11 +288,35 @@ export default function (pi: ExtensionAPI) {
 	pi.on("agent_settled", (_e, ctx) => save(ctx));
 	pi.on("session_tree", (_e, ctx) => save(ctx, false));
 
-	pi.on("session_start", async (_e, ctx) => {
+	pi.registerFlag("sib", { description: "Start on a sib chain; a name is followed", type: "string" });
+
+	pi.on("session_start", async (e, ctx) => {
 		for (const x of ctx.sessionManager.getEntries() as any[])
 			if (x.type === "custom" && x.customType === FOLLOW) follow = x.data?.name ?? null;
 		save(ctx, false);
+
+		const target = pi.getFlag("sib");
+		if (e.reason !== "startup" || typeof target !== "string" || !target) return;
+		if (ctx.sessionManager.getEntries().some((x: any) => x.type === "message"))
+			return ctx.ui.notify("sib: --sib needs a new session", "error");
+		// Only a command context can replace the session: run /sib switch
+		const name = await followed(target);
+		void pi.sendUserMessage(`/sib switch ${name ? `-f ${name}` : target}`, { expandPromptTemplates: true });
 	});
+
+	// The name target is, or HEAD follows; null for anything else
+	async function followed(target: string): Promise<string | null> {
+		const ref =
+			target === "HEAD" || target === "@"
+				? await sib(["symbolic-ref", "-q", "HEAD"]).catch(() => "")
+				: await sib(["rev-parse", "--ref", target]).catch(() => "");
+		if (!ref.startsWith("refs/conv/")) return null;
+		const exists = await sib(["show-ref", ref]).then(
+			() => true,
+			() => false,
+		);
+		return exists ? ref.slice("refs/conv/".length) : null;
+	}
 
 	pi.on("session_shutdown", async () => {
 		await queue;
