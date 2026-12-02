@@ -9,6 +9,8 @@
 //   /sib save <name>          name it; this session then moves <name>
 //   /sib switch <chain-ish>   continue a sib chain in a new pi session
 //   /sib switch -f <name>     same, and move <name> as it goes
+//   /sib rewind               go back before an earlier prompt, to edit
+//                             and resend it (like /tree, prompts only)
 //
 // Browse with the sib CLI (sib log, sib save -l). Install:
 //
@@ -242,7 +244,7 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	// HEAD and a followed name move only when a turn adds to the chain;
-	// moving around the tree (/tree) or opening the session does
+	// moving around the tree (/tree, rewind) or opening the session does
 	// not drag them back
 	function save(ctx: ExtensionContext, turn = true) {
 		const sm = ctx.sessionManager;
@@ -302,7 +304,7 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	pi.registerCommand("sib", {
-		description: "sib: save, switch <chain>",
+		description: "sib: save, switch <chain>, rewind",
 		// pi does not ask again after a completion is applied, and Tab
 		// after a space completes paths, so offer whole argument lines:
 		// one pick gives "switch <name>", not "switch " and a dead end
@@ -311,6 +313,7 @@ export default function (pi: ExtensionAPI) {
 			const ns = await names();
 			const items = [
 				{ value: "save ", label: "save", description: "<name>: name this chain; this session moves it" },
+				{ value: "rewind", label: "rewind", description: "go back before an earlier prompt" },
 				...ns.map((n) => ({ value: `switch ${n}`, label: `switch ${n}` })),
 				...(p.startsWith("switch -")
 					? ns.map((n) => ({ value: `switch -f ${n}`, label: `switch -f ${n}`, description: "and move it" }))
@@ -337,6 +340,26 @@ export default function (pi: ExtensionAPI) {
 					await point(head, rest[0], `pi: save ${rest[0]}`);
 					setFollow(rest[0]);
 					return notify(`saved as ${rest[0]}`);
+				}
+
+				if (cmd === "rewind" && rest.length === 0) {
+					// Prompts on the current branch, newest first
+					const prompts = ctx.sessionManager
+						.getBranch()
+						.filter((e: any) => e.type === "message" && e.message.role === "user");
+					if (prompts.length === 0) return notify("nothing to rewind", "error");
+					const options = prompts
+						.map((e: any, i) => {
+							const text = typeof e.message.content === "string" ? e.message.content : textOf(e.message.content);
+							return `${i + 1}. ${text.replace(/\s+/g, " ").trim().slice(0, 100)}`;
+						})
+						.reverse();
+					const picked = await ctx.ui.select("Rewind to before", options);
+					if (!picked) return;
+					await ctx.waitForIdle();
+					// pi moves to the prompt's parent and puts the prompt in the editor
+					await ctx.navigateTree(prompts[Number.parseInt(picked, 10) - 1].id);
+					return;
 				}
 
 				if (cmd === "switch" && (rest.length === 1 || (rest.length === 2 && rest[0] === "-f"))) {
@@ -375,7 +398,7 @@ export default function (pi: ExtensionAPI) {
 			} catch (e: any) {
 				return notify(e.message, "error");
 			}
-			notify("usage: /sib [save <name> | switch [-f] <chain-ish>]", "error");
+			notify("usage: /sib [save <name> | switch [-f] <chain-ish> | rewind]", "error");
 		},
 	});
 }
