@@ -183,6 +183,12 @@ function newAssistant(it: Item, cur: { provider: string; api: string; id: string
 	};
 }
 
+// Items compare as JSON with sorted keys, the order sib rev-jsonl gives
+// (a trace is a git tree, sorted by key)
+function canon(it: Item): string {
+	return JSON.stringify(Object.fromEntries(Object.entries(it).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))));
+}
+
 export function branchItems(entries: any[], leafId: string): string[] {
 	const { messages } = buildSessionContext(entries, leafId);
 	return messages
@@ -191,7 +197,7 @@ export function branchItems(entries: any[], leafId: string): string[] {
 				? [m.details.item]
 				: convertToLlm([m]).flatMap((x) => toItems(x)),
 		)
-		.map((it) => JSON.stringify(it));
+		.map(canon);
 }
 
 function sib(args: string[], input?: string): Promise<string> {
@@ -235,6 +241,15 @@ export default function (pi: ExtensionAPI) {
 		const added = (await sib(["git", "rev-list", `--max-count=${rest.length}`, tip])).split("\n").reverse();
 		cache = { items, commits: [...cache.commits.slice(0, n), ...added] };
 		return tip;
+	}
+
+	// Take a chain already in the store as the cache, so opening a session
+	// (or /sib switch, pi --sib) chains only what the chain lacks: two
+	// sib calls instead of a few per key of every item
+	async function seed(commit: string) {
+		const items = (await sib(["rev-jsonl", commit])).split("\n").filter(Boolean);
+		const commits = (await sib(["git", "rev-list", "--reverse", commit])).split("\n");
+		if (items.length === commits.length) cache = { items: items.map((l) => canon(JSON.parse(l))), commits };
 	}
 
 	function run(ctx: ExtensionContext, job: () => Promise<void>): Promise<void> {
@@ -293,6 +308,9 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_start", async (e, ctx) => {
 		for (const x of ctx.sessionManager.getEntries() as any[])
 			if (x.type === "custom" && x.customType === FOLLOW) follow = x.data?.name ?? null;
+		// Most often the session is where HEAD or its name was left
+		const from = follow ? `refs/conv/${follow}` : "HEAD";
+		run(ctx, () => seed(from).catch(() => {}));
 		save(ctx, false);
 
 		const target = pi.getFlag("sib");
