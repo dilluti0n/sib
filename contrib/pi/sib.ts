@@ -318,8 +318,12 @@ export default function (pi: ExtensionAPI) {
 		return exists ? ref.slice("refs/conv/".length) : null;
 	}
 
-	pi.on("session_shutdown", async () => {
+	pi.on("session_shutdown", async (e) => {
 		await queue;
+		// pi has stopped the TUI by now and prints its resume hint next
+		if (e.reason !== "quit" || !head) return;
+		const at = follow ?? (await sib(["git", "rev-parse", "--short", head]).catch(() => head));
+		process.stdout.write(`\x1b[2mTo resume from sib:\x1b[0m\npi --sib ${at}\n`);
 	});
 
 	async function names(): Promise<string[]> {
