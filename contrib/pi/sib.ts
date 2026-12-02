@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
 // pi as a sib frontend. Every turn commits what the model saw on the
-// current branch into the sib store. Browse with the sib CLI (sib log).
-// Install:
+// current branch into the sib store and moves HEAD there, like sib ask.
+// Browse with the sib CLI (sib log). Install:
 //
 //   ln -s "$PWD/contrib/pi/sib.ts" ~/.pi/agent/extensions/sib.ts
 //
@@ -119,21 +119,29 @@ export default function (pi: ExtensionAPI) {
 		return queue;
 	}
 
-	function save(ctx: ExtensionContext) {
+	// HEAD moves only when a turn adds to the chain; moving around the
+	// tree (/tree) or opening the session does not drag it back
+	function save(ctx: ExtensionContext, turn = true) {
 		const sm = ctx.sessionManager;
 		const leaf = sm.getLeafId();
 		if (!leaf || !sm.getSessionFile()) return; // --no-session
 		const items = branchItems(sm.getEntries(), leaf);
 		if (items.length === 0) return;
-		run(ctx, async () => void (await chain(items)));
+		const user = items.map((i) => JSON.parse(i) as Item).findLast((i) => i.role === "user");
+		const title = (user?.content ?? "").replace(/\s+/g, " ").trim().slice(0, 72);
+
+		run(ctx, async () => {
+			const commit = await chain(items);
+			if (turn) await sib(["update-ref", "-m", `pi: ${title}`, "--no-deref", "HEAD", commit]);
+		});
 	}
 
 	pi.on("turn_end", (_e, ctx) => save(ctx));
 	pi.on("agent_settled", (_e, ctx) => save(ctx));
-	pi.on("session_tree", (_e, ctx) => save(ctx));
+	pi.on("session_tree", (_e, ctx) => save(ctx, false));
 
 	pi.on("session_start", async (_e, ctx) => {
-		save(ctx);
+		save(ctx, false);
 	});
 
 	pi.on("session_shutdown", async () => {
