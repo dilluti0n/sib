@@ -1,0 +1,79 @@
+import { assert, assistant, browse, errors, head, strip, sessionManager, session, sib, start, toolResult, turn, user } from "./harness.mjs";
+import { theme } from "./node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
+
+const [UP, TAB, ENTER, ESC, BS] = ["\x1b[A", "\t", "\r", "\x1b", "\x7f"];
+const [REFS, USER, NO_TOOLS, SAVE] = ["\x0c", "\x15", "\x14", "L"];
+const body = frame => frame.slice(1, -2).join("\n");
+
+start();
+// Nothing committed yet: the whole graph.
+let { frames } = await browse();
+assert.match(frames[0][0], /\[all\]/);
+
+const q1 = user("q1");
+assistant([{ type: "text", text: "a1" }, { type: "toolCall", id: "c", name: "bash", arguments: {} }], { stopReason: "toolUse" });
+toolResult("c", "bash", "out");
+assistant("a2");
+await turn();
+sessionManager().branch(q1);
+assistant("alt");
+user("q2");
+assistant("a3");
+await turn();
+
+// Opens on the graph of the active chain, drawn like git log --oneline --decorate.
+({ frames } = await browse());
+assert.match(frames[0][0], /\[focused \(\*\)\]/);
+assert.match(body(frames[0]), /^  • \w{7} \[user\] q1\n  ├─ • \w{7} \[assistant\] alt\n  │  • \w{7} \[user\] q2\n› │  • \w{7} \(\*\) \[assistant\] a3\n  └─ \w{7} \[assistant\] a1\n     \w{7} \[function_call\] bash\(\{\}\)\n     \w{7} \[function_call_output\] out\n     \w{7} \(\?\) \[assistant\] a2$/);
+assert(!body(frames[0]).includes("demo"));
+
+// Filters and search survive Tab.
+({ frames } = await browse("", [REFS, TAB, TAB, REFS]));
+assert.match(frames[1][0], /\[focused \(\*\)\] Tab:all \[refs\]/);
+assert.match(frames[2][0], /\[all\] Tab:focus \[refs\]/);
+assert(body(frames[2]).includes("(demo)") && !body(frames[2]).includes("[user]"));
+assert.match(frames[3][0], /\[focused \(\*\)\] Tab:all \[refs\]/);
+assert(!frames[4][0].includes("[refs]"));
+({ frames } = await browse("", [NO_TOOLS]));
+assert(!body(frames[1]).includes("function_call") && body(frames[1]).includes("a2"));
+({ frames } = await browse("", [USER, TAB]));
+assert.match(frames[2][0], /\[all\] Tab:focus \[user\]/);
+assert(!body(frames[2]).includes("[assistant]"));
+({ frames } = await browse("", ["q", "2", TAB, BS, ESC]));
+assert.match(frames[3][0], /\/q2$/);
+assert.equal(body(frames[3]).split("\n").filter(l => l.includes("[user]")).length, 1);
+assert.match(frames[4][0], /\/q$/);
+assert.match(frames[5][0], /\/$/);
+
+// Tab on a node focuses its graph; the title names its refs or its hash.
+({ frames } = await browse("", [TAB, ..."answer", TAB]));
+assert.match(frames.at(-1)[0], /\[focused \(demo\)\]/);
+
+// Shift+L saves a node through sib save.
+await browse("", [UP, UP, UP, SAVE]);
+assert.equal(sib("rev-parse", "saved"), session().anchors.get(q1));
+assert.match(sib("git", "reflog", "refs/conv/saved", "-1", "--format=%gs"), /save: saved/);
+
+// A saved tip shows its name instead of ?.
+sib("save", "named", [...session().tips].find(h => h !== head()));
+({ frames } = await browse("", [REFS]));
+assert(body(frames[1]).includes("(named)") && !body(frames[1]).includes("(?)"));
+
+// Enter loads a node.
+const q2 = sib("rev-parse", head() + "^");
+let { pick } = await browse("", [UP, ENTER]);
+assert.deepEqual(pick, { action: "load", hash: q2 });
+assert.equal(head(), q2);
+
+// A range opens on its tip.
+({ frames, pick } = await browse("demo", [ENTER]));
+assert.match(frames[0][0], /\[range\]/);
+assert.equal(pick.hash, sib("rev-parse", "demo"));
+
+// Colors of the real theme.
+const { raw } = await browse("", [], { theme });
+const line = raw[0].find(l => l.includes("[user]"));
+assert(line.includes(theme.fg("warning", strip(line).match(/[0-9a-f]{7}/)[0])));
+assert(line.includes(theme.fg("accent", "[user]")));
+
+assert.deepEqual(errors, []);
