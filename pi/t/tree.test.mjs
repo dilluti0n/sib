@@ -1,8 +1,8 @@
-import { assert, assistant, browse, errors, head, strip, sessionManager, session, sib, start, toolResult, turn, user } from "./harness.mjs";
+import { assert, assistant, browse, ctx, errors, head, strip, sessionManager, session, sib, start, toolResult, turn, user } from "./harness.mjs";
 import { theme } from "./node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 
 const [UP, TAB, ENTER, ESC, BS] = ["\x1b[A", "\t", "\r", "\x1b", "\x7f"];
-const [REFS, USER, NO_TOOLS, SAVE] = ["\x0c", "\x15", "\x14", "L"];
+const [REFS, USER, SAVE] = ["\x0c", "\x15", "L"];
 const body = frame => frame.slice(1, -2).join("\n");
 
 start();
@@ -34,8 +34,6 @@ assert.match(frames[2][0], /\[all\] Tab:focus \[refs\]/);
 assert(body(frames[2]).includes("(demo)") && !body(frames[2]).includes("[user]"));
 assert.match(frames[3][0], /\[focused \(\*\)\] Tab:all \[refs\]/);
 assert(!frames[4][0].includes("[refs]"));
-({ frames } = await browse("", [NO_TOOLS]));
-assert(!body(frames[1]).includes("function_call") && body(frames[1]).includes("a2"));
 ({ frames } = await browse("", [USER, TAB]));
 assert.match(frames[2][0], /\[all\] Tab:focus \[user\]/);
 assert(!body(frames[2]).includes("[assistant]"));
@@ -77,3 +75,11 @@ assert(line.includes(theme.fg("warning", strip(line).match(/[0-9a-f]{7}/)[0])));
 assert(line.includes(theme.fg("accent", "[user]")));
 
 assert.deepEqual(errors, []);
+
+// Pi's Ctrl+O state hides tool calls, results and reasoning; Ctrl+O passes through.
+ctx.ui.expanded = false;
+({ frames } = await browse());
+assert(!/\[function_call|\[reasoning/.test(body(frames[0])) && body(frames[0]).includes("[assistant]"));
+({ frames } = await browse("", ["\x0f"]));
+assert.equal(ctx.ui.expanded, true);
+assert(body(frames[1]).includes("[function_call]"));

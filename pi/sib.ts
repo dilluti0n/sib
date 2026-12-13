@@ -246,6 +246,7 @@ function sync(ctx: ExtensionContext) {
 type Pick = { action: "load" | "save"; hash: string };
 type ViewOptions = { focus?: string; select?: string; range: boolean };
 type Keys = { matches(data: string, id: string): boolean };
+type ToolsState = { getToolsExpanded(): boolean; setToolsExpanded(expanded: boolean): void };
 type Line = { refs: string[]; kind: string; text: string };
 type Node = { hash: string; parent?: Node; children: Node[]; line: Line };
 type Row = { node: Node; prefix: string };
@@ -318,7 +319,6 @@ const tools = ["function_call", "function_call_output", "reasoning"];
 const filters: Record<string, { name: string; test: (l: Line) => boolean }> = {
 	"app.tree.filter.labeledOnly": { name: "refs", test: l => l.refs.length > 0 },
 	"app.tree.filter.userOnly": { name: "user", test: l => l.kind === "user" },
-	"app.tree.filter.noTools": { name: "no tools", test: l => !tools.includes(l.kind) },
 };
 
 class SibTreeView {
@@ -331,6 +331,7 @@ class SibTreeView {
 	private opts: ViewOptions;
 	private done: (pick?: Pick) => void;
 	private notify: (msg: string) => void;
+	private pi: ToolsState;
 	private active = new Set<Node>();
 	private focus?: Node;
 	private filter?: string;
@@ -339,7 +340,8 @@ class SibTreeView {
 	private index = 0;
 
 	constructor(tui: TUI, theme: Theme, keys: Keys, forest: Forest, opts: ViewOptions,
-		done: (pick?: Pick) => void, notify: (msg: string) => void) {
+		done: (pick?: Pick) => void, notify: (msg: string) => void, pi: ToolsState) {
+		this.pi = pi;
 		this.tui = tui;
 		this.theme = theme;
 		this.keys = keys;
@@ -361,7 +363,10 @@ class SibTreeView {
 	}
 
 	private refresh(hash = this.selected?.hash) {
-		const test = this.filter ? filters[this.filter].test : () => true;
+		const filter = this.filter ? filters[this.filter].test : () => true;
+		// Pi's Ctrl+O state: collapsed tool output hides tool calls and reasoning too.
+		const expanded = this.pi.getToolsExpanded();
+		const test = (l: Line) => filter(l) && (expanded || !tools.includes(l.kind));
 		const words = this.query.toLowerCase().split(/\s+/).filter(Boolean);
 		const text = ({ hash, line }: Node) => [hash, ...line.refs, line.kind, line.text].join(" ").toLowerCase();
 		let root = this.focus;
@@ -414,7 +419,10 @@ class SibTreeView {
 		const is = (id: string) => this.keys.matches(data, id);
 		const filter = Object.keys(filters).find(is);
 		const node = this.selected;
-		if (!this.opts.range && matchesKey(data, "tab")) {
+		if (is("app.tools.expand")) {
+			this.pi.setToolsExpanded(!this.pi.getToolsExpanded());
+			this.refresh();
+		} else if (!this.opts.range && matchesKey(data, "tab")) {
 			if (this.focus) this.focus = undefined;
 			else if (node) this.focus = node;
 			this.refresh();
@@ -450,7 +458,7 @@ class SibTreeView {
 
 function pickChain(ctx: ExtensionCommandContext, forest: Forest, opts: ViewOptions) {
 	return ctx.ui.custom<Pick | undefined>((tui, theme, keys, done) =>
-		new SibTreeView(tui, theme, keys, forest, opts, done, msg => ctx.ui.notify(msg, "error")));
+		new SibTreeView(tui, theme, keys, forest, opts, done, msg => ctx.ui.notify(msg, "error"), ctx.ui));
 }
 
 /* Commands */

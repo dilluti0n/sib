@@ -67,6 +67,9 @@ export const ctx = {
 	ui: {
 		notify: (msg, kind) => { if (kind === "error") errors.push(msg); },
 		input: async () => "saved",
+		expanded: true,
+		getToolsExpanded() { return this.expanded; },
+		setToolsExpanded(v) { this.expanded = v; },
 		custom: async () => { throw new Error("no view expected"); },
 	},
 	async newSession(o) {
