@@ -297,6 +297,10 @@ export default function (pi: ExtensionAPI) {
 	pi.on("agent_settled", (_, ctx) => sync(ctx));
 	pi.on("session_shutdown", async event => {
 		await queue;
+		const hash = session.head?.hash;
+		// Print after Pi restores the terminal, including on signals.
+		if (event.reason === "quit" && hash)
+			process.once("exit", () => process.stdout.write(`Sib chain: ${hash}\n`));
 		if (event.reason !== "reload") delete session.head;
 	});
 
