@@ -3,7 +3,7 @@
 
 import { spawn } from "node:child_process";
 import { copyToClipboard, keyHint, TreeSelectorComponent,
-	type ExtensionAPI, type ExtensionContext, type SessionEntry, type SessionTreeNode,
+	type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext, type SessionEntry, type SessionTreeNode,
 } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
 
@@ -88,11 +88,58 @@ function forest(rows: LogRow[], current?: string) {
 	return { roots, leaf, rootOf, nodes };
 }
 
-async function browse(ctx: ExtensionContext, args: string, current?: string) {
+type Trace = Record<string, string>;
+
+// Pi replaces the extension on checkout. Only tips outlive the active chain.
+const key = Symbol.for("sib.pi.session");
+type SibSession = {
+	tips: Set<string>;
+	head?: { entry: string; hash: string }; // Last synced Pi entry and SHEAD
+};
+const runtime = globalThis as typeof globalThis & { [key]?: SibSession };
+const session: SibSession = runtime[key] ??= { tips: new Set<string>() };
+
+// A checkout is a projection, not an inverse serializer. Keep the original
+// hashes even for traces that Pi cannot represent (e.g. provider metadata).
+async function checkout(ctx: ExtensionCommandContext, hash: string) {
+	await ctx.waitForIdle();
+	const output = await sib(["rev-jsonl", hash]);
+	const traces: Trace[] = output.split("\n").map(line => JSON.parse(line));
+
+	await ctx.newSession({
+		async setup(sm) {
+			for (const t of traces) {
+				const type = t.type ?? "message";
+				let content = t.content ?? "";
+				if (type === "message" && t.role === "user") {
+					sm.appendMessage({ role: "user", content, timestamp: 0 });
+				} else {
+					// A selected prefix can end halfway through a tool exchange.
+					// Render recorded actions as history, never as pending calls
+					// or as privileged instructions from another session.
+					if (type === "function_call") content = `[tool ${t.name}] ${content}`;
+					else if (type === "function_call_output") content = `[tool ${t["pi:error"] ? "error" : "result"}] ${content}`;
+					else if (type === "reasoning") content = `[summary] ${t.summary ?? ""}`;
+					else if (type !== "message" || t.role !== "assistant") content = `[${t.role ?? type}] ${content}`;
+					sm.appendMessage({
+						role: "assistant", content: [{ type: "text", text: content }],
+						api: "sib", provider: "sib", model: t["sib:model"] ?? "sib", timestamp: 0, stopReason: "stop",
+						usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+							cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+					});
+				}
+			}
+			session.head = { entry: sm.getLeafId()!, hash };
+			session.tips.add(hash);
+		},
+	});
+}
+
+async function browse(ctx: ExtensionCommandContext, args: string, current?: string) {
 	if (ctx.mode !== "tui") throw new Error("The Sib tree requires interactive mode");
 	if (args.startsWith("-")) throw new Error("usage: /sib [<range>]");
 	const explicitRange = args;
-	const range = explicitRange ? [args] : ["--all", ...(current ? [current] : [])];
+	const range = explicitRange ? [args] : ["--all", ...session.tips];
 	const output = await sib(["log", "--jsonl", "--oneline", ...range]);
 	if (!output) return ctx.ui.notify("No Sib history in this range", "info");
 	// Filter in Pi, not Git: retain the edges through unnamed nodes.
@@ -122,7 +169,7 @@ async function browse(ctx: ExtensionContext, args: string, current?: string) {
 				const label = focus?.label ?? focus?.entry.id.slice(0, 10);
 				const scope = explicitRange ? "[range]" : focus ? `[focused (${label})] Tab:all` : "[all] Tab:focus";
 				const title = theme.fg("accent", "Sib tree") + ` ${scope}  /` + list.getSearchQuery();
-				const hints = [keyHint("tui.select.confirm", "insert hash"), keyHint("app.tree.editLabel", "save as"),
+				const hints = [keyHint("tui.select.confirm", "load"), keyHint("app.tree.editLabel", "save as"),
 					keyHint("app.tree.filter.labeledOnly", "refs"), keyHint("app.message.copy", "copy hash"),
 					keyHint("tui.select.cancel", "close")].join("  ");
 				return [truncateToWidth(title, width), ...list.render(width), truncateToWidth(hints, width)];
@@ -142,7 +189,7 @@ async function browse(ctx: ExtensionContext, args: string, current?: string) {
 		};
 	});
 	if (!pick) return;
-	if (!pick.save) return ctx.ui.pasteToEditor(pick.hash);
+	if (!pick.save) return checkout(ctx, pick.hash);
 	const name = (await ctx.ui.input(`Save ${pick.hash.slice(0, 10)} as`))?.trim();
 	if (!name) return;
 	await sib(["save", "--", name, pick.hash]);
@@ -151,18 +198,20 @@ async function browse(ctx: ExtensionContext, args: string, current?: string) {
 
 export default function (pi: ExtensionAPI) {
 	let queue = Promise.resolve();
-	let head: { entry: string; hash: string } | undefined;
 
 	async function prepare(branch: SessionEntry[]) {
-		// Replay from the root after /tree leaves the cached path. Identical
-		// prefixes produce the same commits, even after restarting Pi.
-		const i = head ? branch.findLastIndex(e => e.id === head?.entry) : -1;
-		if (i < 0) head = undefined;
+		const head = session.head;
+		const i = head ? branch.findLastIndex(e => e.id === head.entry) : -1;
+		if (head && i < 0) throw new Error("Pi branch changed; select a chain in /sib");
+		const base = head?.hash;
 		const suffix = Array.from(items(branch.slice(i + 1)), x => JSON.stringify(x));
 		if (!suffix.length) return;
-		const parent = head ? ["-p", head.hash] : [];
+		const parent = base ? ["-p", base] : [];
 		const hash = await sib(["chain-jsonl", ...parent], suffix.join("\n") + "\n");
-		head = { entry: branch.at(-1)!.id, hash };
+		// Only an extension supersedes a tip. Switching paths leaves siblings intact.
+		if (base) session.tips.delete(base);
+		session.tips.add(hash);
+		session.head = { entry: branch.at(-1)!.id, hash };
 	}
 
 	function sync(ctx: ExtensionContext) {
@@ -176,18 +225,19 @@ export default function (pi: ExtensionAPI) {
 		});
 	}
 
-	pi.on("session_start", (_, ctx) => sync(ctx));
-	pi.on("session_tree", (_, ctx) => sync(ctx));
 	pi.on("turn_end", (_, ctx) => sync(ctx));
 	pi.on("agent_settled", (_, ctx) => sync(ctx));
-	pi.on("session_shutdown", () => queue);
+	pi.on("session_shutdown", async event => {
+		await queue;
+		if (event.reason !== "reload") delete session.head;
+	});
 
 	pi.registerCommand("sib", {
 		description: "Browse the Sib tree: /sib [<range>]",
 		async handler(args, ctx) {
 			try {
 				await queue;
-				await browse(ctx, args.trim(), head?.hash);
+				await browse(ctx, args.trim(), session.head?.hash);
 			} catch (error) {
 				ctx.ui.notify(`sib: ${error}`, "error");
 			}
