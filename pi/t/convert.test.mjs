@@ -41,9 +41,9 @@ const tip = head();
 // keeps it; the only Pi field is the model.
 const reasoning = traces(tip).filter(t => t.type === "reasoning");
 assert.deepEqual(reasoning, [
-	{ type: "reasoning", content: "plan", encrypted_content: "ENC", "pi:model": "gpt" },
-	{ type: "reasoning", content: "hmm", encrypted_content: "SIG", "pi:model": "claude" },
-	{ type: "reasoning", content: "g", encrypted_content: "GSIG", "pi:model": "gemini" },
+	{ type: "reasoning", summary: "plan", encrypted_content: "ENC", "pi:model": "gpt" },
+	{ type: "reasoning", summary: "hmm", encrypted_content: "SIG", "pi:model": "claude" },
+	{ type: "reasoning", summary: "g", encrypted_content: "GSIG", "pi:model": "gemini" },
 ]);
 const call = traces(tip).find(t => t.type === "function_call");
 assert.deepEqual(Object.keys(call).sort(), ["call_id", "content", "name", "pi:model", "type"]);

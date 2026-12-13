@@ -73,7 +73,7 @@ function* toTraces(entries: SessionEntry[]) {
 			const pi = { "pi:model": m.model };
 			for (const c of m.content) {
 				if (c.type === "thinking" && !c.redacted)
-					yield { type: "reasoning", content: c.thinking, ...encrypted(c.thinkingSignature), ...pi };
+					yield { type: "reasoning", summary: c.thinking, ...encrypted(c.thinkingSignature), ...pi };
 				if (c.type === "text")
 					yield { type: "message", role: m.role, content: c.text, ...pi };
 				if (c.type === "toolCall")
@@ -102,7 +102,7 @@ function encrypted(signature?: string): Trace {
 }
 
 function toThinking(t: Trace, api: string): ThinkingContent {
-	const thinking = t.content ?? "", value = t.encrypted_content;
+	const thinking = t.summary ?? "", value = t.encrypted_content;
 	if (!value) return { type: "thinking", thinking };
 	return { type: "thinking", thinking, thinkingSignature: api !== "openai-responses" ? value : JSON.stringify({
 		type: "reasoning", summary: thinking ? [{ type: "summary_text", text: thinking }] : [],
