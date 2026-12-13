@@ -1,4 +1,4 @@
-import { assert, assistant, checkout, head, models, sessionManager, session, sib, start, toolResult, turn, user } from "./harness.mjs";
+import { assert, assistant, chain, checkout, head, models, sessionManager, session, sib, start, toolResult, turn, user } from "./harness.mjs";
 import { transformMessages } from "./node_modules/@earendil-works/pi-ai/dist/api/transform-messages.js";
 
 const traces = tip => sib("rev-jsonl", tip).split("\n").map(line => JSON.parse(line));
@@ -91,3 +91,13 @@ assert.deepEqual([a.api, a.provider, a.model], ["xapi", "x", "m"]);
 // A chain without pi: fields stays foreign.
 await checkout("demo");
 assert.deepEqual(messages().filter(m => m.role === "assistant").map(m => m.provider), ["sib", "sib"]);
+
+// Roles Pi knows go in as is; anything else becomes assistant text.
+await checkout(chain([
+	{ role: "system", content: "be brief" },
+	{ role: "developer", content: "dev" },
+	{ type: "function_call_output", call_id: "lost", content: "orphan" },
+	{ role: "user", content: "q" },
+]));
+assert.deepEqual(messages().map(m => [m.role, typeof m.content === "string" ? m.content : m.content[0].text]),
+	[["system", "be brief"], ["assistant", "dev"], ["assistant", "orphan"], ["user", "q"]]);

@@ -7,7 +7,7 @@ import { copyToClipboard, keyHint, keyText,
 	type SessionEntry, type Theme, type ThemeColor,
 } from "@earendil-works/pi-coding-agent";
 import { decodePrintableKey, matchesKey, truncateToWidth, type TUI } from "@earendil-works/pi-tui";
-import type { AssistantMessage, JsonObject, ThinkingContent, ToolResultMessage, UserMessage } from "@earendil-works/pi-ai";
+import type { AssistantMessage, JsonObject, Message, ThinkingContent } from "@earendil-works/pi-ai";
 
 /* Sib CLI */
 
@@ -127,6 +127,14 @@ function assistant(t: Trace, lookup: Lookup): AssistantMessage {
 	};
 }
 
+// A trace Pi has no message for: a result without its call, or a role Pi
+// does not know.
+function compat(t: Trace, lookup: Lookup) {
+	const message = assistant(t, lookup);
+	message.content.push({ type: "text", text: t.content ?? "" });
+	return message;
+}
+
 function toolArguments(content = ""): JsonObject {
 	try {
 		const value = JSON.parse(content);
@@ -138,7 +146,7 @@ function toolArguments(content = ""): JsonObject {
 // The inverse of toTraces. A Pi assistant message spans several traces, so its
 // entry maps to the last of them.
 function toPiMessages(chain: { hash: string; trace: Trace }[], lookup: Lookup) {
-	const out: { hash: string; message: UserMessage | AssistantMessage | ToolResultMessage }[] = [];
+	const out: { hash: string; message: Message }[] = [];
 	const toolNames = new Map<string, string>();
 	let turn: AssistantMessage | undefined;
 	for (const { hash, trace: t } of chain) {
@@ -166,13 +174,10 @@ function toPiMessages(chain: { hash: string; trace: Trace }[], lookup: Lookup) {
 		if (toolName) {
 			out.push({ hash, message: { role: "toolResult", toolCallId: t.call_id, toolName,
 				content: [{ type: "text", text: t.content ?? "" }], isError: !!t["pi:error"], timestamp: 0 } });
-		} else if (type === "message" && t.role === "user") {
-			out.push({ hash, message: { role: "user", content: t.content ?? "", timestamp: 0 } });
+		} else if (type === "message" && (t.role === "user" || t.role === "system")) {
+			out.push({ hash, message: { role: t.role, content: t.content ?? "", timestamp: 0 } });
 		} else {
-			// Never privileged instructions, and never a result without its call.
-			const message = assistant({}, lookup);
-			message.content.push({ type: "text", text: `[${t.role ?? type}] ${t.content ?? ""}` });
-			out.push({ hash, message });
+			out.push({ hash, message: compat(t, lookup) });
 		}
 	}
 	return out;
