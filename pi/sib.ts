@@ -144,7 +144,7 @@ function sync(ctx: ExtensionContext) {
 type Forest = ReturnType<typeof buildForest>;
 type Pick = { action: "load" | "save"; hash: string };
 type TreeList = ReturnType<TreeSelectorComponent["getTreeList"]>;
-type ViewOptions = { focus?: string; range: boolean };
+type ViewOptions = { focus?: string; select?: string; range: boolean };
 
 // Sib hashes masquerade as Pi entry IDs here; never pass them to navigateTree.
 function buildForest(rows: LogRow[], current?: string) {
@@ -200,7 +200,7 @@ class SibTreeView {
 		this.done = done;
 		this.notify = notify;
 		this.focus = opts.focus ? forest.nodes.get(opts.focus) : undefined;
-		this.list = this.rebuild(forest.leaf);
+		this.list = this.rebuild(opts.select ?? forest.leaf);
 	}
 
 	private rebuild(selected?: string) {
@@ -286,7 +286,8 @@ async function browse(ctx: ExtensionCommandContext, args: string) {
 	const rows = await readGraph(range ? [args] : ["--all", ...session.tips]);
 	if (!rows.length) return ctx.ui.notify("No Sib history in this range", "info");
 	const pick = await pickChain(ctx, buildForest(rows, current),
-		{ focus: range ? undefined : current, range });
+		// Reverse topological order puts the range tip last.
+		{ focus: range ? undefined : current, select: range ? rows.at(-1)!.hash : undefined, range });
 
 	if (pick?.action === "load") await checkout(ctx, pick.hash);
 	if (pick?.action === "save") await saveAs(ctx, pick.hash);
