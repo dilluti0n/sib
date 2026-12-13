@@ -69,13 +69,13 @@ function* toTraces(entries: SessionEntry[]) {
 			else yield { type: "function_call_output", call_id: callId(m.toolCallId), content,
 				...(m.isError && { "pi:error": "true" }) };
 		} else if (m.role === "assistant" && m.stopReason !== "error") {
-			const model = m.responseModel ?? m.model;
+			const pi = { "pi:provider": m.provider, "pi:model": m.model };
 			for (const c of m.content) {
 				if (c.type === "text")
-					yield { type: "message", role: m.role, content: c.text, "sib:model": model };
+					yield { type: "message", role: m.role, content: c.text, ...pi };
 				if (c.type === "toolCall")
 					yield { type: "function_call", call_id: callId(c.id), name: c.name,
-						content: JSON.stringify(c.arguments), "sib:model": model };
+						content: JSON.stringify(c.arguments), ...pi };
 			}
 		}
 	}
@@ -87,7 +87,16 @@ function callId(id: string): string {
 	return id.split("|")[0];
 }
 
-function toPiMessage(t: Trace) {
+type ApiOf = (provider: string, model: string) => string | undefined;
+
+// Messages from elsewhere stay foreign to every Pi model, so pi-ai normalizes them.
+function origin(t: Trace, apiOf: ApiOf) {
+	const provider = t["pi:provider"], model = t["pi:model"];
+	const api = provider && model && apiOf(provider, model);
+	return api ? { api, provider, model } : { api: "sib", provider: "sib", model: t["sib:model"] ?? "sib" };
+}
+
+function toPiMessage(t: Trace, apiOf: ApiOf) {
 	const type = t.type ?? "message";
 	let content = t.content ?? "";
 	if (type === "message" && t.role === "user")
@@ -100,7 +109,7 @@ function toPiMessage(t: Trace) {
 	else if (type !== "message" || t.role !== "assistant") content = `[${t.role ?? type}] ${content}`;
 	return {
 		role: "assistant" as const, content: [{ type: "text" as const, text: content }],
-		api: "sib", provider: "sib", model: t["sib:model"] ?? "sib", timestamp: 0, stopReason: "stop" as const,
+		...origin(t, apiOf), timestamp: 0, stopReason: "stop" as const,
 		usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
 	};
@@ -279,9 +288,11 @@ function pickChain(ctx: ExtensionCommandContext, forest: Forest, opts: ViewOptio
 async function checkout(ctx: ExtensionCommandContext, hash: string) {
 	await ctx.waitForIdle();
 	const chain = await readChain(hash);
+	const registry = ctx.modelRegistry;
+	const apiOf: ApiOf = (provider, model) => registry.find(provider, model)?.api;
 	await ctx.newSession({
 		async setup(sm) {
-			for (const { hash, trace } of chain) session.anchors.set(sm.appendMessage(toPiMessage(trace)), hash);
+			for (const { hash, trace } of chain) session.anchors.set(sm.appendMessage(toPiMessage(trace, apiOf)), hash);
 			session.tips.add(hash);
 		},
 	});
