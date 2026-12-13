@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Copyright 2026 Hee-Suk Kim <hskim@dilluti0n.com>
+# SPDX-License-Identifier: GPL-3.0-only
+
+test_description='Log graph and JSON output for saved and unnamed chains'
+. "$(dirname -- "$0")/test-lib.sh"
+
+sib init >/dev/null 2>&1
+assert_eq '' "$(sib log --graph --all)" 'empty store has no graph'
+assert_eq '[]' "$(sib log --json --all)" 'empty JSON log is an array'
+root=$(sib chain-jsonl <<<'{"role":"user","content":"start"}')
+a=$(sib chain-jsonl -p "$root" <<<'{"role":"assistant","content":"first"}')
+b=$(sib chain-jsonl -p "$root" <<<'{"role":"assistant","content":"second"}')
+assert_eq 2 "$(sib log --jsonl --oneline "$b" | jq -s length)" 'unnamed tip needs no refs'
+assert_eq '' "$(sib ls-refs)" 'reading the log creates no refs'
+
+sib save topic/a "$a" 2>/dev/null
+sib save alias "$a" 2>/dev/null
+sib update-ref --no-deref HEAD "$b"
+rows=$(sib log --jsonl --oneline --all)
+assert_eq 3 "$(jq -s length <<<"$rows")" 'shared root appears once'
+assert_eq "$root" "$(jq -r 'select(.parent==null).hash' <<<"$rows")" 'root has null parent'
+assert_eq "$b" "$(jq -r 'select(.head).hash' <<<"$rows")" 'detached HEAD included'
+assert_eq 'alias topic/a' "$(jq -r --arg a "$a" 'select(.hash==$a).names|join(" ")' <<<"$rows")" 'all names shown'
+assert_eq 2 "$(sib log --jsonl --oneline topic/a | jq -s length)" 'explicit tip limits traversal'
+assert_eq 3 "$(sib log --all --jsonl --oneline "$a" | jq -s length)" 'explicit and saved tips combine'
+graph=$(sib log --graph --all)
+assert_eq 2 "$(grep -c '^[├└]─' <<<"$graph")" 'indent only at fork'
+assert_contains "$graph" 'alias topic/a' 'graph shows both names on a shared tip'
+assert_eq 2 "$(sib log --graph topic/a | wc -l)" 'named graph excludes sibling branch'
+assert_eq "$(jq -sc . <<<"$rows")" "$(sib log --json --oneline --all | jq -c .)" 'brief JSON matches brief JSONL'
+assert_eq 'start second' "$(sib log --json | jq -r 'map(.trace.content)|join(" ")')" 'JSON defaults to HEAD and retains traces'
+assert_eq "$root" "$(sib log --json "$root..$a" | jq -r '.[0].parent')" 'range preserves excluded parent in JSON'
+assert_contains "$(sib log --graph "$root..$a")" 'first' 'graph displays range without parent'
+assert_eq 3 "$(sib log --all --oneline | wc -l)" 'plain log can include all tips'
+expect_fail 'conflicting renderers rejected' sib log --graph --json
+test_done

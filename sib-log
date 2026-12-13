@@ -2,72 +2,120 @@
 # Copyright 2026 Hee-Suk Kim <hskim@dilluti0n.com>
 # SPDX-License-Identifier: GPL-3.0-only
 
-NAME="$(basename -- "$0")"
-
-die() {
-    [ $? -ne 141 ] || exit 141  # reader closed the pipe (SIGPIPE)
-    [ $# -eq 0 ] || echo fatal: "$@" >&2
-    exit 1
-}
+set -euo pipefail
 
 usage() {
     cat <<EOF
-usage: ${NAME} [--oneline] [<range>...]
+usage: sib log [--oneline] [--json|--jsonl|--graph] [--all] [<range>...]
   Show the chains in <range> (default HEAD), root first
-  --oneline  Show each chain as "<hash> <summary>"
+  --oneline  Show hash and summary only; omit trace in JSON
+  --json     Emit an array of {hash,parent,names,head,summary,trace}
+  --jsonl    Emit the same nodes one per line
+  --graph    Draw forks with one compact line per chain
+  --all      Include all saved conversations and HEAD
   -h         Show this help
 EOF
 }
 
-oneline=
-while [[ $# -gt 0 ]]; do
-    case "$1" in
-        -h) usage; exit 0 ;;
-        --oneline) oneline=1; shift ;;
-        -*) echo "unknown arg: $1" >&2; usage; exit 1 ;;
+mode=text oneline=false all=false
+while (($#)); do
+    case $1 in
+        -h|--help) usage; exit 0 ;;
+        --oneline) oneline=true ;;
+        --all) all=true ;;
+        --json|--jsonl|--graph)
+            if [[ $mode != text ]]; then usage >&2; exit 1; fi
+            mode=${1#--} ;;
+        --) shift; break ;;
+        -*) echo "unknown arg: $1" >&2; usage >&2; exit 1 ;;
         *) break ;;
     esac
+    shift
 done
 
-[[ $# -gt 0 ]] || set -- HEAD
+refs= head=
+if $all || [[ $mode != text ]]; then
+    head=$(sib git rev-parse --verify -q HEAD) || head=
+fi
+if $all; then
+    set -- --glob=refs/conv/ "$@"
+    [[ -z $head ]] || set -- HEAD "$@"
+elif (($# == 0)); then
+    set -- HEAD
+fi
+if [[ $mode != text ]]; then refs=$(sib ls-refs refs/conv/); fi
+if $all || [[ $mode != text ]]; then set -- --topo-order "$@"; fi
 
-if [[ -n $oneline ]]; then
-    ids=$(sib rev-list --no-commit-header --format=%h "$@") || exit 1
-    sib rev-jsonl "$@" | jq -n -r --rawfile ids <(printf '%s' "$ids") '
-        # First non-blank line, with tabs and CRs flattened
+# Freeze the walk before reading traces so moving a ref cannot shift the
+# association between hashes and messages. rev-jsonl reverses its input.
+ids=$(sib rev-list --no-commit-header --format='%H %h %P' "$@")
+traces() {
+    [[ -n $ids ]] || return 0
+    awk '{ id[NR]=$1 } END { for (i=NR; i; i--) print id[i] }' <<<"$ids" |
+        sib rev-jsonl --no-walk=unsorted --stdin
+}
+
+rows() {
+    traces | jq -nrc --arg mode "$mode" --argjson brief "$oneline" --arg head "$head" \
+        --rawfile ids <(printf '%s' "$ids") --rawfile refs <(printf '%s' "$refs") '
         def line1:
             [split("\n")[] | gsub("[\t\r]"; " ") | sub("^ +| +$"; ""; "g")
                 | select(. != "")] | first // "";
+        def summary:
+            (.type // "message") as $type | (.content // "" | line1) as $body |
+            (if $type == "message" then [.role // "", $body]
+             elif $type == "function_call" then ["\(.name // "")(\($body))"]
+             elif $type == "reasoning" then
+                [.summary // "" | line1 | if . == "" then "(no summary)" else . end]
+             else [$body] end) as $rest |
+            (if .status then "[\(.status)] " else "" end) +
+                ([$type, $rest[]] | map(select(. != "")) | join(": "));
+        def rstrip_nl: if endswith("\n") then .[:-1] | rstrip_nl else . end;
+        def full($hash):
+            "chain \($hash)\n" +
+            ([to_entries[] | select(.key != "content") | "\(.key): \(.value | rstrip_nl)\n"] | join("")) +
+            (if has("content") then "\n" + .content else "" end);
 
-        ($ids | split("\n")) as $ids
-        | foreach inputs as $t (-1; . + 1;
-            ($t.type // "message") as $type
-            | ($t.content // "" | line1) as $body
-            | (if $type == "message" then [$t.role // "", $body]
-               elif $type == "function_call" then
-                  ["\($t.name // "")(\($body))"]
-               elif $type == "reasoning" then
-                  [$t.summary // "" | line1
-                   | if . == "" then "(no summary)" else . end]
-               else [$body] end) as $rest
-            | "\($ids[.]) "
-              + (if $t.status then "[\($t.status)] " else "" end)
-              + ([$type, $rest[]] | map(select(. != "")) | join(": ")))
+        ($ids | split("\n")) as $ids |
+        (reduce ($refs | split("\n")[] | split(" ")) as [$ref,$id]
+            ({}; .[$id] += [($ref | ltrimstr("refs/conv/"))])) as $names |
+        foreach inputs as $t (-1; . + 1;
+            ($ids[.] | split(" ")) as [$hash,$short,$p] |
+            if $mode == "text" then
+                if $brief then "\($short) \($t | summary)"
+                else (if . > 0 then "\n---\n\n" else "" end) + ($t | full($hash)) end
+            else
+                {hash:$hash, parent:(if $p == "" then null else $p end),
+                 names:($names[$hash] // []), head:($hash == $head), summary:($t | summary)} |
+                if $mode == "graph" then
+                    [.hash, (.parent // ""), ([$short, (if .head then "HEAD" else empty end),
+                    .names[], (.summary | gsub("[[:cntrl:]]"; " ") | .[:96])] | join(" "))] | join("\t")
+                elif $brief then . else . + {trace:$t} end
+            end)
     '
-    exit
-fi
+}
 
-# Each chain, separated by "---"
-ids=$(sib rev-list "$@") || exit 1
-sib rev-jsonl "$@" | jq -n -r -j --rawfile ids <(printf '%s' "$ids") '
-    def rstrip_nl: if endswith("\n") then .[:-1] | rstrip_nl else . end;
+# Indent at forks only. A range may omit the parent of its first node.
+graph() {
+    awk -F '\t' '
+        { p=($2 in label ? $2 : ""); child[p, ++n[p]]=$1; label[$1]=$3 }
+        END {
+            for (i=n[""]; i>0; i--) stack[++top]=child["",i]
+            while (top) {
+                id=stack[top]; print indent[top] edge[top] label[id]
+                prefix=indent[top] tail[top]; top--
+                for (i=n[id]; i>0; i--) {
+                    stack[++top]=child[id,i]
+                    indent[top]=prefix
+                    edge[top]=(n[id]==1 ? "" : i==n[id] ? "└─" : "├─")
+                    tail[top]=(n[id]==1 ? "" : i==n[id] ? "  " : "│ ")
+                }
+            }
+        }'
+}
 
-    ($ids | split("\n")) as $ids
-    | foreach inputs as $trace (-1; . + 1; . as $i | $ids[$i] as $chain | $trace
-        | if $i > 0 then "\n---\n\n" else empty end,
-          "chain \($chain)\n",
-          (to_entries[] | select(.key != "content")
-              | "\(.key): \(.value | rstrip_nl)\n"),
-          "\n",
-          if has("content") then .content, "\n" else empty end)
-'
+case $mode in
+    json) rows | jq -s . ;;
+    graph) rows | graph ;;
+    *) rows ;;
+esac
