@@ -242,7 +242,7 @@ type TreeList = ReturnType<TreeSelectorComponent["getTreeList"]>;
 type ViewOptions = { focus?: string; select?: string; range: boolean };
 
 // Sib hashes masquerade as Pi entry IDs here; never pass them to navigateTree.
-function buildForest(rows: LogRow[], current?: string) {
+function buildForest(rows: LogRow[], tips: Set<string>, current?: string) {
 	const roots: SessionTreeNode[] = [];
 	const nodes = new Map<string, SessionTreeNode>();
 	const rootOf = new Map<string, SessionTreeNode>();
@@ -251,7 +251,9 @@ function buildForest(rows: LogRow[], current?: string) {
 	for (const { hash, parent, names, head, summary } of rows) {
 		const refs = [];
 		if (head) refs.push("HEAD");
-		if (hash === current) refs.push("*"); // Not a valid ref name.
+		// Neither is a valid ref name.
+		if (hash === current) refs.push("*");
+		else if (tips.has(hash) && !names.length) refs.push("?");
 		refs.push(...names);
 		if (hash === current || (head && !leaf)) leaf = hash;
 		const [, kind, text] = /^(?:message: )?([\w-]+): ?(.*)$/s.exec(summary) ?? [, "?", summary];
@@ -410,7 +412,7 @@ async function browse(ctx: ExtensionCommandContext, args: string) {
 
 	const rows = await readGraph(range ? [args] : ["--all", ...session.tips]);
 	if (!rows.length) return ctx.ui.notify("No Sib history in this range", "info");
-	const pick = await pickChain(ctx, buildForest(rows, current),
+	const pick = await pickChain(ctx, buildForest(rows, session.tips, current),
 		// Reverse topological order puts the range tip last.
 		{ focus: range ? undefined : current, select: range ? rows.at(-1)!.hash : undefined, range });
 
