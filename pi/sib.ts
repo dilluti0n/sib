@@ -70,10 +70,10 @@ function* toTraces(entries: SessionEntry[]) {
 			else yield { type: "function_call_output", call_id: callId(m.toolCallId), content,
 				...(m.isError && { "pi:error": "true" }) };
 		} else if (m.role === "assistant" && m.stopReason !== "error") {
-			const pi = { "pi:provider": m.provider, "pi:model": m.model };
+			const pi = { "pi:model": m.model };
 			for (const c of m.content) {
 				if (c.type === "thinking" && !c.redacted)
-					yield { type: "reasoning", ...reasoningKeys(c, m.api), ...pi };
+					yield { type: "reasoning", content: c.thinking, ...encrypted(c.thinkingSignature), ...pi };
 				if (c.type === "text")
 					yield { type: "message", role: m.role, content: c.text, ...pi };
 				if (c.type === "toolCall")
@@ -90,43 +90,38 @@ function callId(id: string): string {
 	return id.split("|")[0];
 }
 
-// Spell the provider's opaque reasoning in its own API field names.
-function reasoningKeys(c: ThinkingContent, api: string): Trace {
-	const signature = c.thinkingSignature;
-	if (!signature) return { content: c.thinking };
-	if (api === "anthropic-messages")
-		return { content: c.thinking, signature };
+// openai-responses keeps the whole reasoning item; sib ask keeps only its
+// encrypted_content.
+function encrypted(signature?: string): Trace {
+	if (!signature) return {};
 	try {
-		// openai-responses keeps the whole reasoning item.
 		const item = JSON.parse(signature);
-		if (item?.type === "reasoning")
-			return { content: c.thinking, ...(item.encrypted_content && { encrypted_content: item.encrypted_content }) };
+		if (item?.type === "reasoning") return item.encrypted_content ? { encrypted_content: item.encrypted_content } : {};
 	} catch {}
-	return { content: c.thinking, "pi:signature": signature };
+	return { encrypted_content: signature };
 }
 
-function toThinking(t: Trace): ThinkingContent {
-	const thinking = t.content ?? "";
-	if (t.encrypted_content) return { type: "thinking", thinking, thinkingSignature: JSON.stringify({
+function toThinking(t: Trace, api: string): ThinkingContent {
+	const thinking = t.content ?? "", value = t.encrypted_content;
+	if (!value) return { type: "thinking", thinking };
+	return { type: "thinking", thinking, thinkingSignature: api !== "openai-responses" ? value : JSON.stringify({
 		type: "reasoning", summary: thinking ? [{ type: "summary_text", text: thinking }] : [],
-		content: [], encrypted_content: t.encrypted_content }) };
-	if (t.signature) return { type: "thinking", thinking, thinkingSignature: t.signature };
-	if (t["pi:signature"]) return { type: "thinking", thinking, thinkingSignature: t["pi:signature"] };
-	return { type: "thinking", thinking };
+		content: [], encrypted_content: value }) };
 }
 
-type ApiOf = (provider: string, model: string) => string | undefined;
+type Lookup = (model: string) => { api: string; provider: string } | undefined;
 
-// Messages from elsewhere stay foreign to every Pi model, so pi-ai normalizes them.
-function origin(t: Trace, apiOf: ApiOf) {
-	const provider = t["pi:provider"], model = t["pi:model"];
-	const api = provider && model && apiOf(provider, model);
-	return api ? { api, provider, model } : { api: "sib", provider: "sib", model: t["sib:model"] ?? "sib" };
+function origin(t: Trace, lookup: Lookup) {
+	const model = t["pi:model"];
+	if (!model) return { api: "sib", provider: "sib", model: t["sib:model"] ?? "sib" };
+	// A model Pi does not know cannot be the current one, so any api keeps it foreign.
+	const known = lookup(model);
+	return { api: known?.api ?? "sib", provider: known?.provider ?? "sib", model };
 }
 
-function assistant(t: Trace, apiOf: ApiOf): AssistantMessage {
+function assistant(t: Trace, lookup: Lookup): AssistantMessage {
 	return {
-		role: "assistant", content: [], ...origin(t, apiOf), timestamp: 0, stopReason: "stop",
+		role: "assistant", content: [], ...origin(t, lookup), timestamp: 0, stopReason: "stop",
 		usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
 	};
@@ -142,14 +137,14 @@ function toolArguments(content = ""): JsonObject {
 
 // The inverse of toTraces. A Pi assistant message spans several traces, so its
 // entry maps to the last of them.
-function toPiMessages(chain: { hash: string; trace: Trace }[], apiOf: ApiOf) {
+function toPiMessages(chain: { hash: string; trace: Trace }[], lookup: Lookup) {
 	const out: { hash: string; message: UserMessage | AssistantMessage | ToolResultMessage }[] = [];
 	const toolNames = new Map<string, string>();
 	let turn: AssistantMessage | undefined;
 	for (const { hash, trace: t } of chain) {
 		const type = t.type ?? "message";
 		if (type === "function_call" || type === "reasoning" || (type === "message" && t.role === "assistant")) {
-			const next = assistant(t, apiOf);
+			const next = assistant(t, lookup);
 			if (!turn || turn.provider !== next.provider || turn.model !== next.model) {
 				turn = next;
 				out.push({ hash, message: turn });
@@ -160,7 +155,7 @@ function toPiMessages(chain: { hash: string; trace: Trace }[], apiOf: ApiOf) {
 				turn.content.push({ type: "toolCall", id: t.call_id, name: t.name, arguments: toolArguments(t.content) });
 				turn.stopReason = "toolUse";
 			} else if (type === "reasoning") {
-				turn.content.push(toThinking(t));
+				turn.content.push(toThinking(t, turn.api));
 			} else {
 				turn.content.push({ type: "text", text: t.content ?? "" });
 			}
@@ -175,7 +170,7 @@ function toPiMessages(chain: { hash: string; trace: Trace }[], apiOf: ApiOf) {
 			out.push({ hash, message: { role: "user", content: t.content ?? "", timestamp: 0 } });
 		} else {
 			// Never privileged instructions, and never a result without its call.
-			const message = assistant({}, apiOf);
+			const message = assistant({}, lookup);
 			message.content.push({ type: "text", text: `[${t.role ?? type}] ${t.content ?? ""}` });
 			out.push({ hash, message });
 		}
@@ -454,10 +449,10 @@ async function checkout(ctx: ExtensionCommandContext, hash: string) {
 	await ctx.waitForIdle();
 	const chain = await readChain(hash);
 	const registry = ctx.modelRegistry;
-	const apiOf: ApiOf = (provider, model) => registry.find(provider, model)?.api;
+	const lookup: Lookup = id => registry.getAll().find(m => m.id === id);
 	await ctx.newSession({
 		async setup(sm) {
-			for (const { hash, message } of toPiMessages(chain, apiOf)) session.anchors.set(sm.appendMessage(message), hash);
+			for (const { hash, message } of toPiMessages(chain, lookup)) session.anchors.set(sm.appendMessage(message), hash);
 			session.tips.add(hash);
 		},
 		async withSession(ctx) {
