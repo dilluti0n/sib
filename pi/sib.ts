@@ -7,6 +7,7 @@ import { copyToClipboard, keyHint, TreeSelectorComponent,
 	type SessionEntry, type SessionTreeNode, type Theme,
 } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth, type TUI } from "@earendil-works/pi-tui";
+import type { AssistantMessage, JsonObject, ToolResultMessage, UserMessage } from "@earendil-works/pi-ai";
 
 /* Sib CLI */
 
@@ -96,23 +97,63 @@ function origin(t: Trace, apiOf: ApiOf) {
 	return api ? { api, provider, model } : { api: "sib", provider: "sib", model: t["sib:model"] ?? "sib" };
 }
 
-function toPiMessage(t: Trace, apiOf: ApiOf) {
-	const type = t.type ?? "message";
-	let content = t.content ?? "";
-	if (type === "message" && t.role === "user")
-		return { role: "user" as const, content, timestamp: 0 };
-	// A chain can end halfway through a tool exchange. Replay recorded actions
-	// as plain history, never as pending calls or privileged instructions.
-	if (type === "function_call") content = `[tool ${t.name}] ${content}`;
-	else if (type === "function_call_output") content = `[tool ${t["pi:error"] ? "error" : "result"}] ${content}`;
-	else if (type === "reasoning") content = `[summary] ${t.summary ?? ""}`;
-	else if (type !== "message" || t.role !== "assistant") content = `[${t.role ?? type}] ${content}`;
+function assistant(t: Trace, apiOf: ApiOf): AssistantMessage {
 	return {
-		role: "assistant" as const, content: [{ type: "text" as const, text: content }],
-		...origin(t, apiOf), timestamp: 0, stopReason: "stop" as const,
+		role: "assistant", content: [], ...origin(t, apiOf), timestamp: 0, stopReason: "stop",
 		usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
 	};
+}
+
+function toolArguments(content = ""): JsonObject {
+	try {
+		const value = JSON.parse(content);
+		if (value && typeof value === "object" && !Array.isArray(value)) return value;
+	} catch {}
+	return {};
+}
+
+// The inverse of toTraces. A Pi assistant message spans several traces, so its
+// entry maps to the last of them.
+function toPiMessages(chain: { hash: string; trace: Trace }[], apiOf: ApiOf) {
+	const out: { hash: string; message: UserMessage | AssistantMessage | ToolResultMessage }[] = [];
+	const toolNames = new Map<string, string>();
+	let turn: AssistantMessage | undefined;
+	for (const { hash, trace: t } of chain) {
+		const type = t.type ?? "message";
+		if (type === "function_call" || type === "reasoning" || (type === "message" && t.role === "assistant")) {
+			const next = assistant(t, apiOf);
+			if (!turn || turn.provider !== next.provider || turn.model !== next.model) {
+				turn = next;
+				out.push({ hash, message: turn });
+			}
+			out.at(-1)!.hash = hash;
+			if (type === "function_call") {
+				toolNames.set(t.call_id, t.name);
+				turn.content.push({ type: "toolCall", id: t.call_id, name: t.name, arguments: toolArguments(t.content) });
+				turn.stopReason = "toolUse";
+			} else if (type === "reasoning") {
+				turn.content.push({ type: "thinking", thinking: t.summary ?? "" });
+			} else {
+				turn.content.push({ type: "text", text: t.content ?? "" });
+			}
+			continue;
+		}
+		turn = undefined;
+		const toolName = type === "function_call_output" ? toolNames.get(t.call_id) : undefined;
+		if (toolName) {
+			out.push({ hash, message: { role: "toolResult", toolCallId: t.call_id, toolName,
+				content: [{ type: "text", text: t.content ?? "" }], isError: !!t["pi:error"], timestamp: 0 } });
+		} else if (type === "message" && t.role === "user") {
+			out.push({ hash, message: { role: "user", content: t.content ?? "", timestamp: 0 } });
+		} else {
+			// Never privileged instructions, and never a result without its call.
+			const message = assistant({}, apiOf);
+			message.content.push({ type: "text", text: `[${t.role ?? type}] ${t.content ?? ""}` });
+			out.push({ hash, message });
+		}
+	}
+	return out;
 }
 
 /* State */
@@ -292,7 +333,7 @@ async function checkout(ctx: ExtensionCommandContext, hash: string) {
 	const apiOf: ApiOf = (provider, model) => registry.find(provider, model)?.api;
 	await ctx.newSession({
 		async setup(sm) {
-			for (const { hash, trace } of chain) session.anchors.set(sm.appendMessage(toPiMessage(trace, apiOf)), hash);
+			for (const { hash, message } of toPiMessages(chain, apiOf)) session.anchors.set(sm.appendMessage(message), hash);
 			session.tips.add(hash);
 		},
 	});
