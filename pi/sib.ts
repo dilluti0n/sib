@@ -4,7 +4,7 @@
 import { spawn } from "node:child_process";
 import { copyToClipboard, keyHint, TreeSelectorComponent,
 	type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext,
-	type SessionEntry, type SessionTreeNode, type Theme,
+	type SessionEntry, type SessionTreeNode, type Theme, type ThemeColor,
 } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth, type TUI } from "@earendil-works/pi-tui";
 import type { AssistantMessage, JsonObject, ThinkingContent, ToolResultMessage, UserMessage } from "@earendil-works/pi-ai";
@@ -246,23 +246,24 @@ function buildForest(rows: LogRow[], current?: string) {
 	const roots: SessionTreeNode[] = [];
 	const nodes = new Map<string, SessionTreeNode>();
 	const rootOf = new Map<string, SessionTreeNode>();
+	const lines = new Map<string, Line>();
 	let leaf: string | undefined;
 	for (const { hash, parent, names, head, summary } of rows) {
-		const labels = [];
-		if (head) labels.push("HEAD");
-		if (hash === current) labels.push("*"); // Not a valid ref name.
-		labels.push(...names);
+		const refs = [];
+		if (head) refs.push("HEAD");
+		if (hash === current) refs.push("*"); // Not a valid ref name.
+		refs.push(...names);
 		if (hash === current || (head && !leaf)) leaf = hash;
-		const text = summary.replace(/[\x00-\x1f\x7f-\x9f]/g, " ");
-		const short = hash.slice(0, 10);
+		const [, kind, text] = /^(?:message: )?([\w-]+): ?(.*)$/s.exec(summary) ?? [, "?", summary];
+		lines.set(hash, { refs, kind, text: text.replace(/[\x00-\x1f\x7f-\x9f]/g, " ") });
 		const base = { id: hash, parentId: parent, timestamp: "" };
 		const node: SessionTreeNode = {
-			entry: text.startsWith("message: user: ")
-				? { ...base, type: "message", message: { role: "user", timestamp: 0,
-					content: `[${short}] ${text.slice("message: user: ".length)}` } }
-				: { ...base, type: "custom_message", customType: short,
-					content: text.replace(/^message: /, ""), display: true },
-			label: labels.join(", ") || undefined,
+			// Only for TreeList's filters; drawLine renders every node.
+			entry: kind === "user"
+				? { ...base, type: "message", message: { role: "user", timestamp: 0, content: "" } }
+				: { ...base, type: "custom_message", customType: kind, content: "", display: true },
+			// The refs filter tests label !== undefined, but TreeList draws only a truthy one.
+			label: refs.length ? "" : undefined,
 			children: [],
 		};
 		nodes.set(hash, node);
@@ -271,7 +272,22 @@ function buildForest(rows: LogRow[], current?: string) {
 		(ancestor?.children ?? roots).push(node);
 		rootOf.set(hash, (parent && rootOf.get(parent)) || node);
 	}
-	return { roots, nodes, rootOf, leaf };
+	return { roots, nodes, rootOf, leaf, lines };
+}
+
+type Line = { refs: string[]; kind: string; text: string };
+
+const kindColor: Record<string, ThemeColor> = {
+	user: "accent", assistant: "success",
+	function_call: "muted", function_call_output: "muted", reasoning: "muted",
+};
+
+// Like git log --oneline --decorate.
+function drawLine(theme: Theme, hash: string, { refs, kind, text }: Line) {
+	const yellow = (s: string) => theme.fg("warning", s);
+	const decoration = refs.length
+		? yellow(" (") + refs.map(r => theme.fg("mdLink", r)).join(yellow(", ")) + yellow(")") : "";
+	return `${yellow(hash.slice(0, 7))}${decoration} ${theme.fg(kindColor[kind] ?? "dim", `[${kind}]`)} ${text}`;
 }
 
 class SibTreeView {
@@ -305,6 +321,18 @@ class SibTreeView {
 		const selector = new TreeSelectorComponent(root ? [root] : roots, active, this.tui.terminal.rows,
 			hash => this.done({ action: "load", hash }), () => this.done(), undefined, selected);
 		const list = selector.getTreeList();
+		const line = (node: SessionTreeNode) => this.forest.lines.get(node.entry.id)!;
+		// TreeList has no hook for drawing an entry.
+		Object.assign(list, {
+			getEntryDisplayText: (node: SessionTreeNode, selected: boolean) => {
+				const text = drawLine(this.theme, node.entry.id, line(node));
+				return selected ? this.theme.bold(text) : text;
+			},
+			getSearchableText: (node: SessionTreeNode) => {
+				const { refs, kind, text } = line(node);
+				return [node.entry.id, ...refs, kind, text].join(" ");
+			},
+		});
 		list.onLabelEdit = hash => this.done({ action: "save", hash });
 		list.onCopy = () => {
 			const hash = list.getSelectedNode()?.entry.id;
@@ -322,7 +350,8 @@ class SibTreeView {
 	}
 
 	private title() {
-		const name = this.focus?.label ?? this.focus?.entry.id.slice(0, 10);
+		const hash = this.focus?.entry.id ?? "";
+		const name = this.forest.lines.get(hash)?.refs.join(", ") || hash.slice(0, 7);
 		const scope = this.opts.range ? "[range]"
 			: this.focus ? `[focused (${name})] Tab:all` : "[all] Tab:focus";
 		return this.theme.fg("accent", "Sib tree") + ` ${scope}  /` + this.list.getSearchQuery();
