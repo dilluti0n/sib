@@ -98,6 +98,7 @@ await checkout(chain([
 	{ role: "developer", content: "dev" },
 	{ type: "function_call_output", call_id: "lost", content: "orphan" },
 	{ role: "user", content: "q" },
+	{ role: "assistant", content: "a" },
 ]));
 assert.deepEqual(messages().map(m => [m.role, typeof m.content === "string" ? m.content : m.content[0].text]),
-	[["system", "be brief"], ["assistant", "dev"], ["assistant", "orphan"], ["user", "q"]]);
+	[["system", "be brief"], ["assistant", "dev"], ["assistant", "orphan"], ["user", "q"], ["assistant", "a"]]);

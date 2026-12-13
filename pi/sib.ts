@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { spawn } from "node:child_process";
-import { convertToLlm, copyToClipboard, keyHint, keyText,
+import { convertToLlm, copyToClipboard, keyHint, keyText, rawKeyHint,
 	type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext,
 	type CompactionEntry, type SessionEntry, type Theme, type ThemeColor,
 } from "@earendil-works/pi-coding-agent";
@@ -264,7 +264,7 @@ function sync(ctx: ExtensionContext) {
 
 /* UI */
 
-type Pick = { action: "load" | "save"; hash: string };
+type Pick = { action: "load" | "save" | "edit"; hash: string };
 type ViewOptions = { focus?: string; select?: string; range: boolean };
 type Keys = { matches(data: string, id: string): boolean };
 type ToolsState = { getToolsExpanded(): boolean; setToolsExpanded(expanded: boolean): void };
@@ -428,7 +428,7 @@ class SibTreeView {
 		if (!body.length) body.push(t.fg("muted", "  No entries found"));
 		const count = t.fg("muted", `  (${this.rows.length ? this.index + 1 : 0}/${this.rows.length})`);
 		const refs = "app.tree.filter.labeledOnly";
-		const hints = [keyHint("tui.select.confirm", "load"), keyHint("app.tree.editLabel", "save as"),
+		const hints = [keyHint("tui.select.confirm", "load"), keyHint("app.tree.editLabel", "save as"), rawKeyHint("ctrl+e", "edit"),
 			this.filter === refs ? t.fg("accent", `${keyText(refs)} refs`) : keyHint(refs, "refs"),
 			keyHint("app.message.copy", "copy hash"), keyHint("tui.select.cancel", "close")].join("  ");
 		return [truncateToWidth(this.title(), width), ...body, count, truncateToWidth(hints, width)];
@@ -458,6 +458,8 @@ class SibTreeView {
 			if (node) this.done({ action: "load", hash: node.hash });
 		} else if (is("app.tree.editLabel")) {
 			if (node) this.done({ action: "save", hash: node.hash });
+		} else if (matchesKey(data, "ctrl+e")) {
+			if (node) this.done({ action: "edit", hash: node.hash });
 		} else if (is("app.message.copy")) {
 			if (node) copyToClipboard(node.hash).catch(e => this.notify(String(e)));
 		} else if (is("tui.select.cancel")) {
@@ -484,17 +486,18 @@ function pickChain(ctx: ExtensionCommandContext, forest: Forest, opts: ViewOptio
 
 /* Commands */
 
-async function checkout(ctx: ExtensionCommandContext, hash: string) {
+async function checkout(ctx: ExtensionCommandContext, hash: string | undefined, editorText?: string) {
 	await ctx.waitForIdle();
-	const chain = await readChain(hash);
+	const chain = hash ? await readChain(hash) : [];
 	const registry = ctx.modelRegistry;
 	const lookup: Lookup = id => registry.getAll().find(m => m.id === id);
 	await ctx.newSession({
 		async setup(sm) {
 			for (const { hash, message } of toPiMessages(chain, lookup)) session.anchors.set(sm.appendMessage(message), hash);
-			advance(chain.map(c => c.hash), hash);
+			if (hash) advance(chain.map(c => c.hash), hash);
 		},
 		async withSession(ctx) {
+			if (editorText !== undefined) ctx.ui.setEditorText(editorText);
 			// Any tool's <prefix>:model names the model.
 			const id = chain.map(({ trace }) => Object.entries(trace).find(([k]) => k.split(":").at(-1) === "model")?.[1])
 				.findLast(Boolean);
@@ -502,6 +505,29 @@ async function checkout(ctx: ExtensionCommandContext, hash: string) {
 			if (model) await session.pi?.setModel(model);
 		},
 	});
+}
+
+const isText = (t: Trace) => (t.type ?? "message") === "message" && typeof t.content === "string";
+
+// Like Pi's /tree, a user message goes back to the editor to be resent.
+async function load(ctx: ExtensionCommandContext, hash: string) {
+	const chain = await readChain(hash);
+	const { trace } = chain.at(-1)!;
+	if (isText(trace) && trace.role === "user") await checkout(ctx, chain.at(-2)?.hash, trace.content);
+	else await checkout(ctx, hash);
+}
+
+// Edit a message of the current chain and rebuild the chain above it.
+async function edit(ctx: ExtensionCommandContext, hash: string, current?: string) {
+	const chain = current ? await readChain(current) : [];
+	const i = chain.findIndex(c => c.hash === hash);
+	if (i < 0) return ctx.ui.notify("Only the current chain can be edited", "error");
+	const { trace } = chain[i];
+	if (!isText(trace)) return ctx.ui.notify("Only text messages can be edited", "error");
+	const content = await ctx.ui.editor(`Edit ${hash.slice(0, 10)}`, trace.content);
+	if (content === undefined || content === trace.content) return;
+	const rest = chain.slice(i + 1).map(c => c.trace);
+	await checkout(ctx, await commit(chain[i - 1]?.hash, [{ ...trace, content }, ...rest]));
 }
 
 async function saveAs(ctx: ExtensionCommandContext, hash: string) {
@@ -523,8 +549,9 @@ async function browse(ctx: ExtensionCommandContext, args: string) {
 		// Reverse topological order puts the range tip last.
 		{ focus: range ? undefined : current, select: range ? rows.at(-1)!.hash : undefined, range });
 
-	if (pick?.action === "load") await checkout(ctx, pick.hash);
+	if (pick?.action === "load") await load(ctx, pick.hash);
 	if (pick?.action === "save") await saveAs(ctx, pick.hash);
+	if (pick?.action === "edit") await edit(ctx, pick.hash, current);
 }
 
 export default function (pi: ExtensionAPI) {

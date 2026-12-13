@@ -67,6 +67,8 @@ export const ctx = {
 	ui: {
 		notify: (msg, kind) => { if (kind === "error") errors.push(msg); },
 		input: async () => "saved",
+		setEditorText(text) { this.editorText = text; },
+		async editor(_, prefill) { return this.edited ?? prefill; },
 		expanded: true,
 		getToolsExpanded() { return this.expanded; },
 		setToolsExpanded(v) { this.expanded = v; },

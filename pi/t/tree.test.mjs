@@ -1,4 +1,4 @@
-import { assert, assistant, browse, ctx, errors, head, strip, sessionManager, session, sib, start, toolResult, turn, user } from "./harness.mjs";
+import { assert, assistant, browse, chain, checkout, ctx, errors, head, strip, sessionManager, session, sib, start, toolResult, turn, user } from "./harness.mjs";
 import { theme } from "./node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 
 const [UP, TAB, ENTER, ESC, BS] = ["\x1b[A", "\t", "\r", "\x1b", "\x7f"];
@@ -57,11 +57,12 @@ sib("save", "named", [...session().tips].find(h => h !== head()));
 ({ frames } = await browse("", [REFS]));
 assert(body(frames[1]).includes("(named)") && !body(frames[1]).includes("(?)"));
 
-// Enter loads a node.
+// Enter loads a node; a user message goes to the editor, like Pi's /tree.
 const q2 = sib("rev-parse", head() + "^");
 let { pick } = await browse("", [UP, ENTER]);
 assert.deepEqual(pick, { action: "load", hash: q2 });
-assert.equal(head(), q2);
+assert.equal(head(), sib("rev-parse", q2 + "^"));
+assert.equal(ctx.ui.editorText, "q2");
 
 // A range opens on its tip.
 ({ frames, pick } = await browse("demo", [ENTER]));
@@ -83,3 +84,22 @@ assert(!/\[function_call|\[reasoning/.test(body(frames[0])) && body(frames[0]).i
 ({ frames } = await browse("", ["\x0f"]));
 assert.equal(ctx.ui.expanded, true);
 assert(body(frames[1]).includes("[function_call]"));
+
+// Ctrl+E edits a message of the current chain and rebuilds the chain above it.
+const EDIT = "\x05";
+const asked = chain([{ role: "user", content: "first" }, { role: "assistant", content: "ok" },
+	{ role: "user", content: "again" }, { role: "assistant", content: "done" }]);
+const contents = tip => sib("rev-jsonl", tip).split("\n").map(l => JSON.parse(l).content);
+await checkout(asked);
+for (const [at, text] of [["~2", "fixed"], ["~3", "first!"]]) {
+	ctx.ui.edited = text;
+	await browse(sib("rev-parse", asked + at), [EDIT]);
+}
+assert.deepEqual(contents(head()), ["first!", "fixed", "again", "done"]);
+assert(session().tips.has(asked) && session().tips.has(head()));
+// Only text messages of the current chain.
+await browse(sib("rev-parse", "demo"), [EDIT], { expectError: true });
+assert.match(errors.at(-1), /Only the current chain/);
+await checkout("demo");
+await browse(sib("rev-parse", "demo^"), [EDIT], { expectError: true });
+assert.match(errors.at(-1), /Only text messages/);
