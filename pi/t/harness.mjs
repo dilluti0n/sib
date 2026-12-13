@@ -98,6 +98,11 @@ export async function turn() {
 	await ev.session_shutdown({ reason: "reload" }, ctx);
 }
 export const quit = () => ev.session_shutdown({ reason: "quit" }, ctx);
+export async function compact(summary, firstKept) {
+	sm.appendCompaction(summary, firstKept, 1000);
+	ev.session_compact({ reason: "manual" }, ctx);
+	await ev.session_shutdown({ reason: "reload" }, ctx);
+}
 
 export function head() {
 	const { anchors } = session();

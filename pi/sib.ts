@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { spawn } from "node:child_process";
-import { copyToClipboard, keyHint, keyText,
+import { convertToLlm, copyToClipboard, keyHint, keyText,
 	type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext,
-	type SessionEntry, type Theme, type ThemeColor,
+	type CompactionEntry, type SessionEntry, type Theme, type ThemeColor,
 } from "@earendil-works/pi-coding-agent";
 import { decodePrintableKey, matchesKey, truncateToWidth, type TUI } from "@earendil-works/pi-tui";
 import type { AssistantMessage, JsonObject, Message, ThinkingContent } from "@earendil-works/pi-ai";
@@ -209,23 +209,47 @@ function advance(chain: Iterable<string | undefined>, tip: string) {
 	session.tips.add(tip);
 }
 
-async function commitBranch(branch: SessionEntry[]) {
-	const { anchors } = session;
-	const base = headOf(branch);
-	const rest = branch.slice(branch.findLastIndex(e => anchors.has(e.id)) + 1);
-	const perEntry = rest.map(e => Array.from(toTraces([e])));
-	const traces = perEntry.flat();
-	if (!traces.length) return;
+// Commit on `base`, mapping each entry to the commit of its last trace.
+async function commitEntries(base: string | undefined, entries: [SessionEntry, object[]][]) {
+	const traces = entries.flatMap(([, t]) => t);
+	if (!traces.length) return base;
 	const tip = await commit(base, traces);
 	const hashes = await revList(tip, base);
 	if (hashes.length !== traces.length) throw new Error(`unexpected chain below ${tip}`);
 	let n = 0;
-	rest.forEach((e, i) => {
-		n += perEntry[i].length;
+	for (const [entry, t] of entries) {
+		n += t.length;
 		const hash = n ? hashes[n - 1] : base;
-		if (hash) anchors.set(e.id, hash);
-	});
-	advance(branch.map(e => anchors.get(e.id)), tip);
+		if (hash) session.anchors.set(entry.id, hash);
+	}
+	advance(await revList(tip), tip);
+	return tip;
+}
+
+// The summary as the model sees it, then the messages the compaction kept.
+function compactionTraces(entry: CompactionEntry, branch: SessionEntry[]) {
+	const [summary] = convertToLlm([{ role: "compactionSummary", summary: entry.summary,
+		tokensBefore: entry.tokensBefore, timestamp: 0 }]);
+	const text = summary.role === "user" && typeof summary.content !== "string" && summary.content[0]?.type === "text"
+		? summary.content[0].text : entry.summary;
+	const kept = branch.slice(branch.findIndex(e => e.id === entry.firstKeptEntryId), branch.indexOf(entry));
+	return [{ type: "message", role: "user", content: text }, ...toTraces(kept)];
+}
+
+async function commitBranch(branch: SessionEntry[]) {
+	const { anchors } = session;
+	const i = branch.findLastIndex(e => anchors.has(e.id));
+	let base = i < 0 ? undefined : anchors.get(branch[i].id);
+	let rest = branch.slice(i + 1);
+	// A compaction starts a new chain; the original stays as it was.
+	const c = rest.findLastIndex(e => e.type === "compaction");
+	if (c >= 0) {
+		await commitEntries(base, rest.slice(0, c).map(e => [e, Array.from(toTraces([e]))]));
+		const entry = rest[c] as CompactionEntry;
+		base = await commitEntries(undefined, [[entry, compactionTraces(entry, branch)]]);
+		rest = rest.slice(c + 1);
+	}
+	await commitEntries(base, rest.map(e => [e, Array.from(toTraces([e]))]));
 }
 
 function sync(ctx: ExtensionContext) {
@@ -510,6 +534,7 @@ export default function (pi: ExtensionAPI) {
 	session.pi = pi;
 	pi.on("turn_end", (_, ctx) => sync(ctx));
 	pi.on("agent_settled", (_, ctx) => sync(ctx));
+	pi.on("session_compact", (_, ctx) => sync(ctx));
 	pi.on("session_shutdown", async (event, ctx) => {
 		await queue;
 		const hash = headOf(ctx.sessionManager.getBranch());

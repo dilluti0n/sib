@@ -1,5 +1,5 @@
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { assert, assistant, checkout, demo, head, quit, sessionManager, session, sib, start, turn, user, writes } from "./harness.mjs";
+import { assert, assistant, checkout, compact, demo, head, quit, sessionManager, session, sib, start, turn, user, writes } from "./harness.mjs";
 
 start();
 
@@ -80,3 +80,31 @@ user("x3");
 await turn();
 assert(!session().tips.has(end));
 assert.equal(sib("rev-parse", head() + "^"), end);
+
+// Compaction moves * to a new chain: the summary as the model sees it, then
+// the kept messages. The original stays as an unsaved tip.
+start();
+user("c1");
+assistant("d1");
+const kept = user("c2");
+assistant("d2");
+await turn();
+const original = head();
+await compact("SUMMARY", kept);
+// * moves at /compact, before the next turn.
+const compaction = sessionManager().getLeafId();
+assert.equal(session().anchors.get(compaction), head());
+assert.equal(sib("rev-list", head()).split("\n").length, 3);
+user("c3");
+await turn();
+const compacted = sib("rev-jsonl", head()).split("\n").map(line => JSON.parse(line));
+assert.equal(compacted.length, 4);
+assert.match(compacted[0].content, /<summary>\nSUMMARY\n<\/summary>/);
+assert.deepEqual(compacted.slice(1).map(t => t.content), ["c2", "d2", "c3"]);
+assert.equal(session().anchors.get(compaction), sib("rev-parse", head() + "^"));
+assert(session().tips.has(original) && session().tips.has(head()));
+// Before the compaction, Pi's branch still continues the original.
+sessionManager().branch(kept);
+assistant("alt");
+await turn();
+assert.equal(sib("rev-parse", head() + "^"), sib("rev-parse", original + "^"));
