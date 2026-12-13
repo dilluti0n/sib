@@ -70,8 +70,8 @@ rows() {
     traces | jq -nrc --arg mode "$mode" --argjson brief "$oneline" --arg head "$head" \
         --rawfile ids <(printf '%s' "$ids") --rawfile refs <(printf '%s' "$refs") '
         def line1:
-            [split("\n")[] | gsub("[\t\r]"; " ") | sub("^ +| +$"; ""; "g")
-                | select(. != "")] | first // "";
+            first(split("\n")[] | gsub("[\t\r]"; " ") | sub("^ +| +$"; ""; "g")
+                | select(. != "")) // "";
         def summary:
             (.type // "message") as $type | (.content // "" | line1) as $body |
             (if $type == "message" then [.role // "", $body]
