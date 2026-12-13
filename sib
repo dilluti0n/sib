@@ -10,6 +10,7 @@ export SIB_DIR
 readonly DEFAULT_PLM_MODEL=gpt-6-luna
 readonly DEFAULT_PLM_ENDPOINT=https://api.openai.com/v1/responses
 readonly COMMIT_DATE='999999999 +0000'
+readonly KEY_RE='^[A-Za-z_][A-Za-z0-9._:-]*$'
 
 die() {
     [ $? -ne 141 ] || exit 141  # reader closed the pipe (SIGPIPE)
@@ -50,7 +51,7 @@ EOF
 }
 
 key_is_valid() {
-    [[ $1 =~ ^[A-Za-z_][A-Za-z0-9._:-]*$ ]]
+    [[ $1 =~ $KEY_RE ]]
 }
 
 tf_key() {
@@ -143,37 +144,12 @@ cmd_git() {
     lgit "$@"
 }
 
-# hash and format blob (to trace format)
-# $1: blob name
-tf_blob() {
-    local key=$1 hash
-
-    [[ -n $key ]] || return 1
-    hash=$(lgit hash-object -w --stdin) || return
-    printf '%s\t%s\n' "$hash" "$key"
-}
-
-# Make a trace from one JSON object of string values on stdin
-mktrace_json() {
-    local json tr
-
-    json=$(cat)
-
-    # Reject null/array/object/non-object
-    jq -se 'length == 1 and (.[0] | type == "object" and all(.[]; type == "string"))' \
-        >/dev/null <<<"$json" \
-        || die 'input must be a JSON object containing only string values'
-
-    tr=$(jq -r 'keys_unsorted[]' <<<"$json" | while IFS= read -r key; do
-             [[ -z $key ]] && die empty key detected on JSON
-             jq -j --arg k "$key" '.[$k]' <<<"$json" | tf_blob "$key"
-         done) || die
-    cmd_mktrace <<<"$tr"
-}
-
 # chain-jsonl [-p <chain>]
+#
+# One fast-import for the whole input, not a handful of processes per
+# line. The commits are the ones chain-trace would make.
 cmd_chain_jsonl() {
-    local line trace chain parent= n=0
+    local parent= tmp
 
     if [[ $# -eq 2 && $1 == -p ]]; then
         parent=$(cmd_rev_parse "$2") || exit 1
@@ -181,21 +157,35 @@ cmd_chain_jsonl() {
         die 'usage: chain-jsonl [-p <chain>]'
     fi
 
-    while IFS= read -r line || [ -n "$line" ]; do
-        [ -n "$line" ] || continue          # skip blank lines
-        trace=$(printf '%s' "$line" | mktrace_json) \
-            || die "mktrace failed at line $((n+1))"
-        if [ -z "$parent" ]; then
-            chain=$(cmd_chain_trace "$trace") || die
-        else
-            chain=$(cmd_chain_trace -p "$parent" "$trace") || die
-        fi
-        parent="$chain"
-        n=$((n+1))
-    done
+    tmp=$(mktemp -d) || die
+    # shellcheck disable=SC2064 # $tmp is local; expand it now
+    trap "rm -rf '$tmp'" EXIT
+    # A stream cut short by a bad line would leave a fast-import crash
+    # report in the store; start it only on a complete stream.
+    jq -Rnrj --arg parent "$parent" --arg re "$KEY_RE" \
+        --arg who 'Sibyl <sib@local>' --arg date "$COMMIT_DATE" '
+        def data: "data \(utf8bytelength)\n\(.)\n";
+        def trace($n):
+            (try fromjson catch error("invalid JSON at line \($n)")) as $t |
+            if $t | type != "object" or any(.[]; type != "string") then
+                error("line \($n) is not a JSON object of strings")
+            elif $t | any(keys[]; test($re) | not) then
+                error("invalid key at line \($n)")
+            else $t end;
 
-    [ "$n" -gt 0 ] || die 'empty input'
-    echo "$chain"
+        [inputs | select(test("\\S"))] |
+        if length == 0 then error("empty input") else . end |
+        # fast-import commits only onto a branch; resetting it at the
+        # end keeps any ref from being written.
+        [(to_entries[] | (.key + 1) as $n | (.value | trace($n)) as $t |
+            "commit refs/sib\nmark :\($n)\n",
+            "author \($who) \($date)\ncommitter \($who) \($date)\ndata 0\n",
+            (if $n > 1 then "from :\($n - 1)\n" elif $parent != "" then "from \($parent)\n" else empty end),
+            "deleteall\n",
+            ($t | to_entries[] | "M 100644 inline \(.key)\n", (.value | data)),
+            "\n"), "reset refs/sib\n\n"] | add' >"$tmp/stream" || die
+    lgit fast-import --quiet --export-marks="$tmp/marks" <"$tmp/stream" || die
+    sort -t: -k2 -n "$tmp/marks" | tail -n1 | cut -d' ' -f2
 }
 
 cmd_ls_chain() {
