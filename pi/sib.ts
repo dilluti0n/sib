@@ -255,9 +255,6 @@ async function commitBranch(branch: SessionEntry[]) {
 function sync(ctx: ExtensionContext) {
 	if (!ctx.sessionManager.getSessionFile()) return;
 	const branch = ctx.sessionManager.getBranch();
-	// Pi resends the prompt of a failed run; committing the attempt would leave a dead tip.
-	const last = branch.findLast(e => e.type === "message");
-	if (last?.type === "message" && last.message.role === "assistant" && last.message.stopReason === "error") return;
 	queue = queue.then(() => commitBranch(branch)).catch(error => {
 		const msg = `sib: ${error.message}`;
 		if (ctx.hasUI) ctx.ui.notify(msg, "error");

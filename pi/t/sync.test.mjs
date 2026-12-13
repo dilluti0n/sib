@@ -22,17 +22,20 @@ await turn();
 assert.equal(sib("rev-parse", head() + "^"), session().anchors.get(q1));
 assert(session().tips.has(h2) && session().tips.has(head()) && !session().tips.has(h1));
 
-// A failed run is not committed; Pi resends its prompt on a new branch.
-const before = head(), fork = sessionManager().getLeafId(), n = writes.length;
+// Like sib ask, a failed run keeps the prompt but not the error. Pi resends
+// the prompt on a new branch, which lands on the same commit.
+const before = head(), fork = sessionManager().getLeafId();
 user("q3");
 assistant([], { stopReason: "error" });
 await turn();
-assert.equal(writes.length, n);
+const prompt = head();
+assert.equal(sib("rev-parse", prompt + "^"), before);
 sessionManager().branch(fork);
 user("q3");
 assistant("a3");
 await turn();
-assert.equal(sib("rev-parse", head() + "~2"), before);
+assert.equal(sib("rev-parse", head() + "^"), prompt);
+assert(!session().tips.has(prompt));
 
 // Checkout commits nothing, keeps the tips and anchors every loaded entry.
 const tips = new Set(session().tips);
