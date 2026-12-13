@@ -198,8 +198,14 @@ function headOf(branch: SessionEntry[]) {
 	return entry && session.anchors.get(entry.id);
 }
 
+// A tip on the chain that now ends at `tip` is no longer a tip.
+function advance(chain: Iterable<string | undefined>, tip: string) {
+	for (const hash of chain) if (hash) session.tips.delete(hash);
+	session.tips.add(tip);
+}
+
 async function commitBranch(branch: SessionEntry[]) {
-	const { tips, anchors } = session;
+	const { anchors } = session;
 	const base = headOf(branch);
 	const rest = branch.slice(branch.findLastIndex(e => anchors.has(e.id)) + 1);
 	const perEntry = rest.map(e => Array.from(toTraces([e])));
@@ -214,8 +220,7 @@ async function commitBranch(branch: SessionEntry[]) {
 		const hash = n ? hashes[n - 1] : base;
 		if (hash) anchors.set(e.id, hash);
 	});
-	if (base) tips.delete(base);
-	tips.add(tip);
+	advance(branch.map(e => anchors.get(e.id)), tip);
 }
 
 function sync(ctx: ExtensionContext) {
@@ -453,7 +458,7 @@ async function checkout(ctx: ExtensionCommandContext, hash: string) {
 	await ctx.newSession({
 		async setup(sm) {
 			for (const { hash, message } of toPiMessages(chain, lookup)) session.anchors.set(sm.appendMessage(message), hash);
-			session.tips.add(hash);
+			advance(chain.map(c => c.hash), hash);
 		},
 		async withSession(ctx) {
 			// Any tool's <prefix>:model names the model.

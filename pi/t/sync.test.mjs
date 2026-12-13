@@ -1,3 +1,4 @@
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { assert, assistant, checkout, demo, head, quit, sessionManager, session, sib, start, turn, user, writes } from "./harness.mjs";
 
 start();
@@ -55,3 +56,27 @@ const tip = head();
 await quit();
 assert.equal(session().anchors.size, 0);
 assert(session().tips.has(tip));
+
+// Loading a chain drops the tips it passes through.
+start();
+user("x1");
+assistant("y1");
+await turn();
+const mid = head();
+user("x2");
+assistant("y2");
+await turn();
+const end = head();
+await checkout(mid);
+assert(session().tips.has(mid) && session().tips.has(end));
+await checkout(end);
+assert(!session().tips.has(mid) && session().tips.has(end));
+
+// So does committing, even from the root of a Pi session Sib has no anchors for.
+const file = sessionManager().getSessionFile();
+await quit();
+start(SessionManager.open(file));
+user("x3");
+await turn();
+assert(!session().tips.has(end));
+assert.equal(sib("rev-parse", head() + "^"), end);
