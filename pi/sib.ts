@@ -7,7 +7,7 @@ import { copyToClipboard, keyHint, TreeSelectorComponent,
 	type SessionEntry, type SessionTreeNode, type Theme,
 } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth, type TUI } from "@earendil-works/pi-tui";
-import type { AssistantMessage, JsonObject, ToolResultMessage, UserMessage } from "@earendil-works/pi-ai";
+import type { AssistantMessage, JsonObject, ThinkingContent, ToolResultMessage, UserMessage } from "@earendil-works/pi-ai";
 
 /* Sib CLI */
 
@@ -72,6 +72,8 @@ function* toTraces(entries: SessionEntry[]) {
 		} else if (m.role === "assistant" && m.stopReason !== "error") {
 			const pi = { "pi:provider": m.provider, "pi:model": m.model };
 			for (const c of m.content) {
+				if (c.type === "thinking" && !c.redacted)
+					yield { type: "reasoning", ...reasoningKeys(c, m.api), ...pi };
 				if (c.type === "text")
 					yield { type: "message", role: m.role, content: c.text, ...pi };
 				if (c.type === "toolCall")
@@ -86,6 +88,31 @@ function* toTraces(entries: SessionEntry[]) {
 // call_id, as sib ask does; Anthropic refuses ids with |.
 function callId(id: string): string {
 	return id.split("|")[0];
+}
+
+// Spell the provider's opaque reasoning in its own API field names.
+function reasoningKeys(c: ThinkingContent, api: string): Trace {
+	const signature = c.thinkingSignature;
+	if (!signature) return { content: c.thinking };
+	if (api === "anthropic-messages")
+		return { content: c.thinking, signature };
+	try {
+		// openai-responses keeps the whole reasoning item.
+		const item = JSON.parse(signature);
+		if (item?.type === "reasoning")
+			return { content: c.thinking, ...(item.encrypted_content && { encrypted_content: item.encrypted_content }) };
+	} catch {}
+	return { content: c.thinking, "pi:signature": signature };
+}
+
+function toThinking(t: Trace): ThinkingContent {
+	const thinking = t.content ?? "";
+	if (t.encrypted_content) return { type: "thinking", thinking, thinkingSignature: JSON.stringify({
+		type: "reasoning", summary: thinking ? [{ type: "summary_text", text: thinking }] : [],
+		content: [], encrypted_content: t.encrypted_content }) };
+	if (t.signature) return { type: "thinking", thinking, thinkingSignature: t.signature };
+	if (t["pi:signature"]) return { type: "thinking", thinking, thinkingSignature: t["pi:signature"] };
+	return { type: "thinking", thinking };
 }
 
 type ApiOf = (provider: string, model: string) => string | undefined;
@@ -133,7 +160,7 @@ function toPiMessages(chain: { hash: string; trace: Trace }[], apiOf: ApiOf) {
 				turn.content.push({ type: "toolCall", id: t.call_id, name: t.name, arguments: toolArguments(t.content) });
 				turn.stopReason = "toolUse";
 			} else if (type === "reasoning") {
-				turn.content.push({ type: "thinking", thinking: t.summary ?? "" });
+				turn.content.push(toThinking(t));
 			} else {
 				turn.content.push({ type: "text", text: t.content ?? "" });
 			}
