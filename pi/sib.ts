@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { copyToClipboard, keyHint, TreeSelectorComponent,
 	type ExtensionAPI, type ExtensionContext, type SessionEntry, type SessionTreeNode,
 } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth } from "@earendil-works/pi-tui";
+import { matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
 
 function sib(args: string[], input = ""): Promise<string> {
 	return new Promise((resolve, reject) => {
@@ -59,62 +59,86 @@ type LogRow = { hash: string; parent: string | null; names: string[]; head: bool
 function forest(rows: LogRow[], current?: string) {
 	const roots: SessionTreeNode[] = [];
 	const nodes = new Map<string, SessionTreeNode>();
+	const rootOf = new Map<string, SessionTreeNode>();
 	let leaf: string | null = null;
 	for (const { hash, parent, names, head, summary } of rows) {
-		const markers = [hash.slice(0, 10)];
-		if (head) markers.push("HEAD");
-		if (hash === current) markers.push("Pi");
+		const labels = [];
+		if (head) labels.push("HEAD");
+		if (hash === current) labels.push("*"); // Git ref names cannot contain '*'.
+		labels.push(...names);
 		if (hash === current || (head && !leaf)) leaf = hash;
 		const text = summary.replace(/[\x00-\x1f\x7f-\x9f]/g, " ");
-		const prefix = `[${markers.join(" ")}]`;
+		const shortHash = hash.slice(0, 10);
 		const base = { id: hash, parentId: parent, timestamp: "" };
 		const node: SessionTreeNode = {
 			entry: text.startsWith("message: user: ")
 				? { ...base, type: "message", message: { role: "user", timestamp: 0,
-					content: `${prefix} ${text.slice("message: user: ".length)}` } }
-				: { ...base, type: "custom_message", customType: markers.join(" "),
+					content: `[${shortHash}] ${text.slice("message: user: ".length)}` } }
+				: { ...base, type: "custom_message", customType: shortHash,
 					content: text.replace(/^message: /, ""), display: true },
-			label: names.join(", ") || undefined,
+			label: labels.join(", ") || undefined,
 			children: [],
 		};
 		nodes.set(hash, node);
 		// log emits parents first; a range can omit the parent of its root.
 		const ancestor = parent ? nodes.get(parent) : undefined;
 		(ancestor?.children ?? roots).push(node);
+		rootOf.set(hash, (parent && rootOf.get(parent)) || node);
 	}
-	return { roots, leaf };
+	return { roots, leaf, rootOf, nodes };
 }
 
 async function browse(ctx: ExtensionContext, args: string, current?: string) {
 	if (ctx.mode !== "tui") throw new Error("The Sib tree requires interactive mode");
 	if (args.startsWith("-")) throw new Error("usage: /sib [<range>]");
-	const range = args ? [args] : ["--all", ...(current ? [current] : [])];
+	const explicitRange = args;
+	const range = explicitRange ? [args] : ["--all", ...(current ? [current] : [])];
 	const output = await sib(["log", "--jsonl", "--oneline", ...range]);
 	if (!output) return ctx.ui.notify("No Sib history in this range", "info");
 	// Filter in Pi, not Git: retain the edges through unnamed nodes.
-	const { roots, leaf } = forest(output.split("\n").map(line => JSON.parse(line)), current);
+	const { roots, leaf, rootOf, nodes } = forest(output.split("\n").map(line => JSON.parse(line)), current);
 	type Pick = { hash: string; save: boolean };
 	const pick = await ctx.ui.custom<Pick | undefined>((tui, theme, _keys, done) => {
-		const selector = new TreeSelectorComponent(roots, leaf, tui.terminal.rows,
-			hash => done({ hash, save: false }), () => done(undefined), undefined, leaf ?? undefined);
-		const list = selector.getTreeList();
-		list.onLabelEdit = hash => done({ hash, save: true });
-		list.onCopy = () => {
-			const hash = list.getSelectedNode()?.entry.id;
-			if (hash) void copyToClipboard(hash).catch(e => ctx.ui.notify(String(e), "error"));
-		};
+		// Keep one snapshot. Tab changes the visible roots, not the active Pi chain or Git refs.
+		let focus = !args && current ? nodes.get(current) : undefined;
+		function makeList(selected?: string) {
+			const root = focus && rootOf.get(focus.entry.id);
+			const active = leaf && (!root || rootOf.get(leaf) === root) ? leaf : null;
+			const selector = new TreeSelectorComponent(root ? [root] : roots, active, tui.terminal.rows,
+				hash => done({ hash, save: false }), () => done(undefined), undefined, selected);
+			const list = selector.getTreeList();
+			list.onLabelEdit = hash => done({ hash, save: true });
+			list.onCopy = () => {
+				const hash = list.getSelectedNode()?.entry.id;
+				if (hash) void copyToClipboard(hash).catch(e => ctx.ui.notify(String(e), "error"));
+			};
+			return list;
+		}
+		let list = makeList(leaf ?? undefined);
 		return {
 			// Let TreeList handle PageUp/PageDown instead of scrolling the transcript.
-			capturesViewportInput: selector.capturesViewportInput,
+			capturesViewportInput: true,
 			render(width) {
-				const title = theme.fg("accent", "Sib tree") + "  /" + list.getSearchQuery();
+				const label = focus?.label ?? focus?.entry.id.slice(0, 10);
+				const scope = explicitRange ? "[range]" : focus ? `[focused (${label})] Tab:all` : "[all] Tab:focus";
+				const title = theme.fg("accent", "Sib tree") + ` ${scope}  /` + list.getSearchQuery();
 				const hints = [keyHint("tui.select.confirm", "insert hash"), keyHint("app.tree.editLabel", "save as"),
 					keyHint("app.tree.filter.labeledOnly", "refs"), keyHint("app.message.copy", "copy hash"),
 					keyHint("tui.select.cancel", "close")].join("  ");
 				return [truncateToWidth(title, width), ...list.render(width), truncateToWidth(hints, width)];
 			},
 			invalidate() { list.invalidate(); },
-			handleInput(data) { list.handleInput(data); tui.requestRender(); },
+			handleInput(data) {
+				if (!explicitRange && matchesKey(data, "tab")) {
+					const selected = list.getSelectedNode()?.entry.id;
+					if (!focus && !selected) return;
+					focus = focus || !selected ? undefined : nodes.get(selected);
+					list = makeList(selected);
+				} else {
+					list.handleInput(data);
+				}
+				tui.requestRender();
+			},
 		};
 	});
 	if (!pick) return;
