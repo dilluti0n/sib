@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { spawn } from "node:child_process";
-import { copyToClipboard, keyHint, TreeSelectorComponent,
+import { copyToClipboard, keyHint, keyText, TreeSelectorComponent,
 	type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext,
 	type SessionEntry, type SessionTreeNode, type Theme, type ThemeColor,
 } from "@earendil-works/pi-coding-agent";
@@ -301,11 +301,14 @@ class SibTreeView {
 	private opts: ViewOptions;
 	private done: (pick?: Pick) => void;
 	private notify: (msg: string) => void;
+	private isRefsKey: (data: string) => boolean;
 	private focus?: SessionTreeNode;
+	private refsOnly = false;
 	private list: TreeList;
 
 	constructor(tui: TUI, theme: Theme, forest: Forest, opts: ViewOptions,
-		done: (pick?: Pick) => void, notify: (msg: string) => void) {
+		done: (pick?: Pick) => void, notify: (msg: string) => void, isRefsKey: (data: string) => boolean) {
+		this.isRefsKey = isRefsKey;
 		this.tui = tui;
 		this.theme = theme;
 		this.forest = forest;
@@ -321,7 +324,8 @@ class SibTreeView {
 		const root = this.focus && rootOf.get(this.focus.entry.id);
 		const active = leaf && (!root || rootOf.get(leaf) === root) ? leaf : null;
 		const selector = new TreeSelectorComponent(root ? [root] : roots, active, this.tui.terminal.rows,
-			hash => this.done({ action: "load", hash }), () => this.done(), undefined, selected);
+			hash => this.done({ action: "load", hash }), () => this.done(), undefined, selected,
+			this.refsOnly ? "labeled-only" : "default");
 		const list = selector.getTreeList();
 		const line = (node: SessionTreeNode) => this.forest.lines.get(node.entry.id)!;
 		// TreeList has no hook for drawing an entry.
@@ -343,6 +347,11 @@ class SibTreeView {
 		return list;
 	}
 
+	private toggleRefs() {
+		this.refsOnly = !this.refsOnly;
+		this.list = this.rebuild(this.list.getSelectedNode()?.entry.id);
+	}
+
 	private toggleFocus() {
 		const selected = this.list.getSelectedNode()?.entry.id;
 		if (this.focus) this.focus = undefined;
@@ -356,12 +365,15 @@ class SibTreeView {
 		const name = this.forest.lines.get(hash)?.refs.join(", ") || hash.slice(0, 7);
 		const scope = this.opts.range ? "[range]"
 			: this.focus ? `[focused (${name})] Tab:all` : "[all] Tab:focus";
-		return this.theme.fg("accent", "Sib tree") + ` ${scope}  /` + this.list.getSearchQuery();
+		const refs = this.refsOnly ? " [refs]" : "";
+		return this.theme.fg("accent", "Sib tree") + ` ${scope}${refs}  /` + this.list.getSearchQuery();
 	}
 
 	render(width: number) {
 		const hints = [keyHint("tui.select.confirm", "load"), keyHint("app.tree.editLabel", "save as"),
-			keyHint("app.tree.filter.labeledOnly", "refs"), keyHint("app.message.copy", "copy hash"),
+			this.refsOnly ? this.theme.fg("accent", `${keyText("app.tree.filter.labeledOnly")} refs`)
+				: keyHint("app.tree.filter.labeledOnly", "refs"),
+			keyHint("app.message.copy", "copy hash"),
 			keyHint("tui.select.cancel", "close")].join("  ");
 		return [truncateToWidth(this.title(), width), ...this.list.render(width), truncateToWidth(hints, width)];
 	}
@@ -372,14 +384,16 @@ class SibTreeView {
 
 	handleInput(data: string) {
 		if (!this.opts.range && matchesKey(data, "tab")) this.toggleFocus();
+		else if (this.isRefsKey(data)) this.toggleRefs();
 		else this.list.handleInput(data);
 		this.tui.requestRender();
 	}
 }
 
 function pickChain(ctx: ExtensionCommandContext, forest: Forest, opts: ViewOptions) {
-	return ctx.ui.custom<Pick | undefined>((tui, theme, _keys, done) =>
-		new SibTreeView(tui, theme, forest, opts, done, msg => ctx.ui.notify(msg, "error")));
+	return ctx.ui.custom<Pick | undefined>((tui, theme, keys, done) =>
+		new SibTreeView(tui, theme, forest, opts, done, msg => ctx.ui.notify(msg, "error"),
+			data => keys.matches(data, "app.tree.filter.labeledOnly")));
 }
 
 /* Commands */
