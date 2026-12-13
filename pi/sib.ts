@@ -63,7 +63,7 @@ function* toTraces(entries: SessionEntry[]) {
 			if (m.role === "user") yield { type: "message", role: m.role, content };
 			else yield { type: "function_call_output", call_id: callId(m.toolCallId), content,
 				...(m.isError && { "pi:error": "true" }) };
-		} else if (m.role === "assistant") {
+		} else if (m.role === "assistant" && m.stopReason !== "error") {
 			const model = m.responseModel ?? m.model;
 			for (const c of m.content) {
 				if (c.type === "text")
@@ -132,6 +132,9 @@ async function commitBranch(branch: SessionEntry[]) {
 function sync(ctx: ExtensionContext) {
 	if (!ctx.sessionManager.getSessionFile()) return;
 	const branch = ctx.sessionManager.getBranch();
+	// Pi resends a failed prompt on a new branch; don't let the head follow the dead one.
+	const last = branch.findLast(e => e.type === "message");
+	if (last?.type === "message" && last.message.role === "assistant" && last.message.stopReason === "error") return;
 	queue = queue.then(() => commitBranch(branch)).catch(error => {
 		const msg = `sib: ${error.message}`;
 		if (ctx.hasUI) ctx.ui.notify(msg, "error");
