@@ -4,76 +4,44 @@
 
 set -euo pipefail
 
-NAME="$(basename -- "$0")"
-
-die() {
-    [ $? -ne 141 ] || exit 141  # reader closed the pipe (SIGPIPE)
-    [ $# -eq 0 ] || echo fatal: "$@" >&2
-    exit 1
-}
-
 usage() {
     cat <<EOF
-usage: ${NAME} [-h] <name> [<chain-ish>]
-       ${NAME} -d <name>
-       ${NAME} -l
+usage: sib save [-h] <name> [<chain-ish>]
+       sib save -d <name>
 
-Save <chain-ish> as <name> (default: HEAD)
+Save <chain-ish> as <name> (default: HEAD). View saved chains with sib log --refs-only --oneline.
   -d    Delete <name>
-  -l    List saved names
   -h    Show this help
 EOF
 }
 
-delete= list=
-while getopts hdl o; do
+delete=false
+while getopts hd o; do
     case "$o" in
         h) usage; exit 0 ;;
-        d) delete=1 ;;
-        l) list=1 ;;
+        d) delete=true ;;
         *) usage >&2; exit 1 ;;
     esac
 done
 shift $((OPTIND - 1))
 
-[[ -z $delete || -z $list ]] || {
-    echo fatal: -d and -l cannot be used together >&2
-    usage
+if (($# < 1 || $# > 2)) || { $delete && (($# != 1)); }; then
+    usage >&2
     exit 1
-}
-
-if [[ -n $list ]]; then
-    # TODO: add pattern matching like git branch -l [<pattern>]
-    sib ls-refs refs/conv/ | awk '{ sub(/^refs\/conv\//, "", $1); print $1 }'
-    exit
 fi
 
-if [[ -n $delete ]]; then
-    [[ $# -eq 1 ]] || {
-        usage >&2
-        exit 1
-    }
-else
-    [[ $# -ge 1 && $# -le 2 ]] || {
-        usage >&2
-        exit 1
-    }
-fi
-
-name="$1"
-ref=$(sib rev-parse --ref "$name") || exit 1
-
-if [[ -n $delete ]]; then
+name=$1
+ref=$(sib rev-parse --ref "$name")
+if $delete; then
     sib update-ref --no-deref -d -m "save: delete $name" "$ref"
     exit
 fi
 
-#
-# now save
-#
-target="${2:-HEAD}"
-chain=$(sib rev-parse "$target" 2>/dev/null) || die "invalid chain: $target"
+target=${2:-HEAD}
+chain=$(sib rev-parse "$target" 2>/dev/null) || {
+    echo "fatal: invalid chain: $target" >&2
+    exit 1
+}
 sib update-ref -m "save: $name" --no-deref "$ref" "$chain"
-
 chain=$(sib git rev-parse --short "$chain")
 echo "Saved $chain to $name" >&2

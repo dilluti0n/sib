@@ -30,9 +30,8 @@ sib save work >/dev/null 2>&1
 assert_eq "$first" "$(sib rev-parse work)" \
     "save creates refs/conv/<name>"
 
-saved_names=$(sib save -l)
-assert_contains "$saved_names" "work" \
-    "save -l lists saved conversations"
+assert_contains "$(sib log --oneline --refs-only)" "work" \
+    "log decorates saved chains"
 
 sib save -- -h >/dev/null 2>&1
 
@@ -48,10 +47,6 @@ expect_fail \
 expect_fail \
     "save rejects an invalid ref name" \
     sib save 'bad..name'
-
-# expect_fail \
-#     "save -l rejects positional arguments" \
-#     sib save -l unexpected
 
 #
 # Symbolic switch and ask

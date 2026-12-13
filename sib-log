@@ -6,23 +6,25 @@ set -euo pipefail
 
 usage() {
     cat <<EOF
-usage: sib log [--oneline] [--json|--jsonl|--graph] [--all] [<range>...]
-  Show the chains in <range> (default HEAD), root first
-  --oneline  Show hash and summary only; omit trace in JSON
-  --json     Emit an array of {hash,parent,names,head,summary,trace}
-  --jsonl    Emit the same nodes one per line
-  --graph    Draw forks with one compact line per chain
-  --all      Include all saved conversations and HEAD
-  -h         Show this help
+usage: sib log [--oneline] [--json|--jsonl|--graph] [--all] [--refs-only] [<range>...]
+  Show chains with HEAD and saved names, root first (default HEAD)
+  --oneline    Show short hash and summary; omit trace in JSON
+  --json       Emit an array of {hash,parent,names,head,summary,trace}
+  --jsonl      Emit the same nodes one per line
+  --graph      Draw forks with one compact line per chain
+  --all        Include all saved conversations and HEAD
+  --refs-only  Only show chains with saved names (default range: --all)
+  -h           Show this help
 EOF
 }
 
-mode=text oneline=false all=false
+mode=text oneline=false all=false refs_only=false
 while (($#)); do
     case $1 in
         -h|--help) usage; exit 0 ;;
         --oneline) oneline=true ;;
         --all) all=true ;;
+        --refs-only) refs_only=true ;;
         --json|--jsonl|--graph)
             if [[ $mode != text ]]; then usage >&2; exit 1; fi
             mode=${1#--} ;;
@@ -33,22 +35,31 @@ while (($#)); do
     shift
 done
 
-refs= head=
-if $all || [[ $mode != text ]]; then
-    head=$(sib git rev-parse --verify -q HEAD) || head=
-fi
-if $all; then
+refs=$(sib ls-refs refs/conv/)
+head=$(sib git rev-parse --verify -q HEAD) || head=
+if $all || { $refs_only && (($# == 0)); }; then
     set -- --glob=refs/conv/ "$@"
     [[ -z $head ]] || set -- HEAD "$@"
 elif (($# == 0)); then
     set -- HEAD
 fi
-if [[ $mode != text ]]; then refs=$(sib ls-refs refs/conv/); fi
-if $all || [[ $mode != text ]]; then set -- --topo-order "$@"; fi
 
 # Freeze the walk before reading traces so moving a ref cannot shift the
 # association between hashes and messages. rev-jsonl reverses its input.
-ids=$(sib rev-list --no-commit-header --format='%H %h %P' "$@")
+ids=$(sib rev-list --topo-order --no-commit-header --format='%H %h %P' "$@")
+if $refs_only; then
+    # Skip unnamed chains before loading their payloads. Only the renderer
+    # contracts edges; JSON retains the original commit parent.
+    ids=$(awk -v graph="$mode" '
+        NR==FNR { if (NF) named[$2]=1; next }
+        NF {
+            if ($1 in named) {
+                if (graph == "graph") print $1, $2, nearest[$3]
+                else print
+                nearest[$1]=$1
+            } else nearest[$1]=nearest[$3]
+        }' <(printf '%s\n' "$refs") - <<<"$ids")
+fi
 traces() {
     [[ -n $ids ]] || return 0
     awk '{ id[NR]=$1 } END { for (i=NR; i; i--) print id[i] }' <<<"$ids" |
@@ -81,16 +92,18 @@ rows() {
             ({}; .[$id] += [($ref | ltrimstr("refs/conv/"))])) as $names |
         foreach inputs as $t (-1; . + 1;
             ($ids[.] | split(" ")) as [$hash,$short,$p] |
+            ($names[$hash] // []) as $labels |
+            ([(if $hash == $head then "HEAD" else empty end), $labels[]]
+                | if length == 0 then "" else " (" + join(", ") + ")" end) as $decor |
             if $mode == "text" then
-                if $brief then "\($short) \($t | summary)"
-                else (if . > 0 then "\n---\n\n" else "" end) + ($t | full($hash)) end
+                if $brief then "\($short)\($decor) \($t | summary)"
+                else (if . > 0 then "\n---\n\n" else "" end) + ($t | full($hash + $decor)) end
+            elif $mode == "graph" then
+                [$hash, $p, ($short + $decor + " " + ($t | summary | gsub("[[:cntrl:]]"; " ") | .[:96]))] | join("\t")
             else
                 {hash:$hash, parent:(if $p == "" then null else $p end),
-                 names:($names[$hash] // []), head:($hash == $head), summary:($t | summary)} |
-                if $mode == "graph" then
-                    [.hash, (.parent // ""), ([$short, (if .head then "HEAD" else empty end),
-                    .names[], (.summary | gsub("[[:cntrl:]]"; " ") | .[:96])] | join(" "))] | join("\t")
-                elif $brief then . else . + {trace:$t} end
+                 names:$labels, head:($hash == $head), summary:($t | summary)} |
+                if $brief then . else . + {trace:$t} end
             end)
     '
 }

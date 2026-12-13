@@ -25,13 +25,13 @@ assert_eq 'alias topic/a' "$(jq -r --arg a "$a" 'select(.hash==$a).names|join(" 
 assert_eq 2 "$(sib log --jsonl --oneline topic/a | jq -s length)" 'explicit tip limits traversal'
 assert_eq 3 "$(sib log --all --jsonl --oneline "$a" | jq -s length)" 'explicit and saved tips combine'
 graph=$(sib log --graph --all)
-assert_eq 2 "$(grep -c '^[├└]─' <<<"$graph")" 'indent only at fork'
-assert_contains "$graph" 'alias topic/a' 'graph shows both names on a shared tip'
-assert_eq 2 "$(sib log --graph topic/a | wc -l)" 'named graph excludes sibling branch'
+assert_eq 2 "$(grep -c -e '^├─' -e '^└─' <<<"$graph")" 'indent only at fork'
+assert_contains "$graph" '(alias, topic/a)' 'graph shows both names on a shared tip'
+assert_eq 2 "$(sib log --graph topic/a | awk 'END { print NR }')" 'named graph excludes sibling branch'
 assert_eq "$(jq -sc . <<<"$rows")" "$(sib log --json --oneline --all | jq -c .)" 'brief JSON matches brief JSONL'
 assert_eq 'start second' "$(sib log --json | jq -r 'map(.trace.content)|join(" ")')" 'JSON defaults to HEAD and retains traces'
 assert_eq "$root" "$(sib log --json "$root..$a" | jq -r '.[0].parent')" 'range preserves excluded parent in JSON'
 assert_contains "$(sib log --graph "$root..$a")" 'first' 'graph displays range without parent'
-assert_eq 3 "$(sib log --all --oneline | wc -l)" 'plain log can include all tips'
+assert_eq 3 "$(sib log --all --oneline | awk 'END { print NR }')" 'plain log can include all tips'
 expect_fail 'conflicting renderers rejected' sib log --graph --json
 test_done
