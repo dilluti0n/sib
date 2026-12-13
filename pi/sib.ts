@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { spawn } from "node:child_process";
-import { copyToClipboard, keyHint, keyText, TreeSelectorComponent,
+import { copyToClipboard, keyHint, keyText,
 	type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext,
-	type SessionEntry, type SessionTreeNode, type Theme, type ThemeColor,
+	type SessionEntry, type Theme, type ThemeColor,
 } from "@earendil-works/pi-coding-agent";
-import { matchesKey, truncateToWidth, type TUI } from "@earendil-works/pi-tui";
+import { decodePrintableKey, matchesKey, truncateToWidth, type TUI } from "@earendil-works/pi-tui";
 import type { AssistantMessage, JsonObject, ThinkingContent, ToolResultMessage, UserMessage } from "@earendil-works/pi-ai";
 
 /* Sib CLI */
@@ -236,17 +236,17 @@ function sync(ctx: ExtensionContext) {
 
 /* UI */
 
-type Forest = ReturnType<typeof buildForest>;
 type Pick = { action: "load" | "save"; hash: string };
-type TreeList = ReturnType<TreeSelectorComponent["getTreeList"]>;
 type ViewOptions = { focus?: string; select?: string; range: boolean };
+type Keys = { matches(data: string, id: string): boolean };
+type Line = { refs: string[]; kind: string; text: string };
+type Node = { hash: string; parent?: Node; children: Node[]; line: Line };
+type Row = { node: Node; prefix: string };
+type Forest = ReturnType<typeof buildForest>;
 
-// Sib hashes masquerade as Pi entry IDs here; never pass them to navigateTree.
 function buildForest(rows: LogRow[], tips: Set<string>, current?: string) {
-	const roots: SessionTreeNode[] = [];
-	const nodes = new Map<string, SessionTreeNode>();
-	const rootOf = new Map<string, SessionTreeNode>();
-	const lines = new Map<string, Line>();
+	const roots: Node[] = [];
+	const nodes = new Map<string, Node>();
 	let leaf: string | undefined;
 	for (const { hash, parent, names, head, summary } of rows) {
 		const refs = [];
@@ -257,27 +257,42 @@ function buildForest(rows: LogRow[], tips: Set<string>, current?: string) {
 		refs.push(...names);
 		if (hash === current || (head && !leaf)) leaf = hash;
 		const [, kind, text] = /^(?:message: )?([\w-]+): ?(.*)$/s.exec(summary) ?? [, "?", summary];
-		lines.set(hash, { refs, kind, text: text.replace(/[\x00-\x1f\x7f-\x9f]/g, " ") });
-		const base = { id: hash, parentId: parent, timestamp: "" };
-		const node: SessionTreeNode = {
-			// Only for TreeList's filters; drawLine renders every node.
-			entry: kind === "user"
-				? { ...base, type: "message", message: { role: "user", timestamp: 0, content: "" } }
-				: { ...base, type: "custom_message", customType: kind, content: "", display: true },
-			// The refs filter tests label !== undefined, but TreeList draws only a truthy one.
-			label: refs.length ? "" : undefined,
-			children: [],
-		};
-		nodes.set(hash, node);
 		// A range can omit the parent of its root.
-		const ancestor = parent ? nodes.get(parent) : undefined;
-		(ancestor?.children ?? roots).push(node);
-		rootOf.set(hash, (parent && rootOf.get(parent)) || node);
+		const up = parent ? nodes.get(parent) : undefined;
+		const node: Node = { hash, parent: up, children: [],
+			line: { refs, kind, text: text.replace(/[\x00-\x1f\x7f-\x9f]/g, " ") } };
+		(up?.children ?? roots).push(node);
+		nodes.set(hash, node);
 	}
-	return { roots, nodes, rootOf, leaf, lines };
+	return { roots, nodes, leaf };
 }
 
-type Line = { refs: string[]; kind: string; text: string };
+// A hidden node hands its children to the nearest shown ancestor.
+function lift(nodes: Node[], shown: (n: Node) => boolean) {
+	const out: Node[] = [];
+	const stack = [...nodes].reverse();
+	while (stack.length) {
+		const n = stack.pop()!;
+		if (shown(n)) out.push(n);
+		else stack.push(...[...n.children].reverse());
+	}
+	return out;
+}
+
+// A chain stays in one column; only a fork indents.
+function layout(roots: Node[], shown: (n: Node) => boolean) {
+	const rows: Row[] = [];
+	const stack: [Node, string, string][] = lift(roots, shown).reverse().map(n => [n, "", ""]);
+	while (stack.length) {
+		const [node, indent, branch] = stack.pop()!;
+		rows.push({ node, prefix: indent + branch });
+		const kids = lift(node.children, shown);
+		const next = indent + (branch === "├─ " ? "│  " : branch ? "   " : "");
+		if (kids.length === 1) stack.push([kids[0], next, ""]);
+		else kids.reverse().forEach((kid, i) => stack.push([kid, next, i ? "├─ " : "└─ "]));
+	}
+	return rows;
+}
 
 const kindColor: Record<string, ThemeColor> = {
 	user: "accent", assistant: "success",
@@ -292,108 +307,143 @@ function drawLine(theme: Theme, hash: string, { refs, kind, text }: Line) {
 	return `${yellow(hash.slice(0, 7))}${decoration} ${theme.fg(kindColor[kind] ?? "dim", `[${kind}]`)} ${text}`;
 }
 
+const tools = ["function_call", "function_call_output", "reasoning"];
+const filters: Record<string, { name: string; test: (l: Line) => boolean }> = {
+	"app.tree.filter.labeledOnly": { name: "refs", test: l => l.refs.length > 0 },
+	"app.tree.filter.userOnly": { name: "user", test: l => l.kind === "user" },
+	"app.tree.filter.noTools": { name: "no tools", test: l => !tools.includes(l.kind) },
+};
+
 class SibTreeView {
-	// Let TreeList handle PageUp/PageDown instead of scrolling the transcript.
+	// PageUp/PageDown move in the tree instead of scrolling the transcript.
 	capturesViewportInput = true;
 	private tui: TUI;
 	private theme: Theme;
+	private keys: Keys;
 	private forest: Forest;
 	private opts: ViewOptions;
 	private done: (pick?: Pick) => void;
 	private notify: (msg: string) => void;
-	private isRefsKey: (data: string) => boolean;
-	private focus?: SessionTreeNode;
-	private refsOnly = false;
-	private list: TreeList;
+	private active = new Set<Node>();
+	private focus?: Node;
+	private filter?: string;
+	private query = "";
+	private rows: Row[] = [];
+	private index = 0;
 
-	constructor(tui: TUI, theme: Theme, forest: Forest, opts: ViewOptions,
-		done: (pick?: Pick) => void, notify: (msg: string) => void, isRefsKey: (data: string) => boolean) {
-		this.isRefsKey = isRefsKey;
+	constructor(tui: TUI, theme: Theme, keys: Keys, forest: Forest, opts: ViewOptions,
+		done: (pick?: Pick) => void, notify: (msg: string) => void) {
 		this.tui = tui;
 		this.theme = theme;
+		this.keys = keys;
 		this.forest = forest;
 		this.opts = opts;
 		this.done = done;
 		this.notify = notify;
+		for (let n = forest.nodes.get(forest.leaf ?? ""); n; n = n.parent) this.active.add(n);
 		this.focus = opts.focus ? forest.nodes.get(opts.focus) : undefined;
-		this.list = this.rebuild(opts.select ?? forest.leaf);
+		this.refresh(opts.select ?? forest.leaf);
 	}
 
-	private rebuild(selected?: string) {
-		const { roots, rootOf, leaf } = this.forest;
-		const root = this.focus && rootOf.get(this.focus.entry.id);
-		const active = leaf && (!root || rootOf.get(leaf) === root) ? leaf : null;
-		const selector = new TreeSelectorComponent(root ? [root] : roots, active, this.tui.terminal.rows,
-			hash => this.done({ action: "load", hash }), () => this.done(), undefined, selected,
-			this.refsOnly ? "labeled-only" : "default");
-		const list = selector.getTreeList();
-		const line = (node: SessionTreeNode) => this.forest.lines.get(node.entry.id)!;
-		// TreeList has no hook for drawing an entry.
-		Object.assign(list, {
-			getEntryDisplayText: (node: SessionTreeNode, selected: boolean) => {
-				const text = drawLine(this.theme, node.entry.id, line(node));
-				return selected ? this.theme.bold(text) : text;
-			},
-			getSearchableText: (node: SessionTreeNode) => {
-				const { refs, kind, text } = line(node);
-				return [node.entry.id, ...refs, kind, text].join(" ");
-			},
-		});
-		list.onLabelEdit = hash => this.done({ action: "save", hash });
-		list.onCopy = () => {
-			const hash = list.getSelectedNode()?.entry.id;
-			if (hash) copyToClipboard(hash).catch(e => this.notify(String(e)));
-		};
-		return list;
+	private get selected() {
+		return this.rows[this.index]?.node;
 	}
 
-	private toggleRefs() {
-		this.refsOnly = !this.refsOnly;
-		this.list = this.rebuild(this.list.getSelectedNode()?.entry.id);
+	private get height() {
+		return Math.max(5, Math.floor(this.tui.terminal.rows / 2));
 	}
 
-	private toggleFocus() {
-		const selected = this.list.getSelectedNode()?.entry.id;
-		if (this.focus) this.focus = undefined;
-		else if (selected) this.focus = this.forest.nodes.get(selected);
-		else return;
-		this.list = this.rebuild(selected);
+	private refresh(hash = this.selected?.hash) {
+		const test = this.filter ? filters[this.filter].test : () => true;
+		const words = this.query.toLowerCase().split(/\s+/).filter(Boolean);
+		const text = ({ hash, line }: Node) => [hash, ...line.refs, line.kind, line.text].join(" ").toLowerCase();
+		let root = this.focus;
+		while (root?.parent) root = root.parent;
+		this.rows = layout(root ? [root] : this.forest.roots,
+			n => test(n.line) && words.every(w => text(n).includes(w)));
+		const at = new Map(this.rows.map((r, i) => [r.node, i]));
+		let n = this.forest.nodes.get(hash ?? "");
+		while (n && !at.has(n)) n = n.parent;
+		this.index = n ? at.get(n)! : 0;
+	}
+
+	private move(by: number, wrap = false) {
+		const n = this.rows.length;
+		if (!n) return;
+		this.index = wrap ? (this.index + by + n) % n : Math.max(0, Math.min(n - 1, this.index + by));
 	}
 
 	private title() {
-		const hash = this.focus?.entry.id ?? "";
-		const name = this.forest.lines.get(hash)?.refs.join(", ") || hash.slice(0, 7);
+		const hash = this.focus?.hash ?? "";
+		const name = this.focus?.line.refs.join(", ") || hash.slice(0, 7);
 		const scope = this.opts.range ? "[range]"
 			: this.focus ? `[focused (${name})] Tab:all` : "[all] Tab:focus";
-		const refs = this.refsOnly ? " [refs]" : "";
-		return this.theme.fg("accent", "Sib tree") + ` ${scope}${refs}  /` + this.list.getSearchQuery();
+		const filter = this.filter ? ` [${filters[this.filter].name}]` : "";
+		return this.theme.fg("accent", "Sib tree") + ` ${scope}${filter}  /` + this.query;
 	}
 
 	render(width: number) {
+		const t = this.theme;
+		const start = Math.max(0, Math.min(this.index - Math.floor(this.height / 2), this.rows.length - this.height));
+		const body = this.rows.slice(start, start + this.height).map(({ node, prefix }, i) => {
+			const selected = start + i === this.index;
+			const line = drawLine(t, node.hash, node.line);
+			const text = (selected ? t.fg("accent", "› ") : "  ") + t.fg("dim", prefix)
+				+ (this.active.has(node) ? t.fg("accent", "• ") : "") + (selected ? t.bold(line) : line);
+			return selected ? t.bg("selectedBg", truncateToWidth(text, width)) : truncateToWidth(text, width);
+		});
+		if (!body.length) body.push(t.fg("muted", "  No entries found"));
+		const count = t.fg("muted", `  (${this.rows.length ? this.index + 1 : 0}/${this.rows.length})`);
+		const refs = "app.tree.filter.labeledOnly";
 		const hints = [keyHint("tui.select.confirm", "load"), keyHint("app.tree.editLabel", "save as"),
-			this.refsOnly ? this.theme.fg("accent", `${keyText("app.tree.filter.labeledOnly")} refs`)
-				: keyHint("app.tree.filter.labeledOnly", "refs"),
-			keyHint("app.message.copy", "copy hash"),
-			keyHint("tui.select.cancel", "close")].join("  ");
-		return [truncateToWidth(this.title(), width), ...this.list.render(width), truncateToWidth(hints, width)];
+			this.filter === refs ? t.fg("accent", `${keyText(refs)} refs`) : keyHint(refs, "refs"),
+			keyHint("app.message.copy", "copy hash"), keyHint("tui.select.cancel", "close")].join("  ");
+		return [truncateToWidth(this.title(), width), ...body, count, truncateToWidth(hints, width)];
 	}
 
-	invalidate() {
-		this.list.invalidate();
-	}
+	invalidate() {}
 
 	handleInput(data: string) {
-		if (!this.opts.range && matchesKey(data, "tab")) this.toggleFocus();
-		else if (this.isRefsKey(data)) this.toggleRefs();
-		else this.list.handleInput(data);
+		const is = (id: string) => this.keys.matches(data, id);
+		const filter = Object.keys(filters).find(is);
+		const node = this.selected;
+		if (!this.opts.range && matchesKey(data, "tab")) {
+			if (this.focus) this.focus = undefined;
+			else if (node) this.focus = node;
+			this.refresh();
+		} else if (filter) {
+			this.filter = this.filter === filter ? undefined : filter;
+			this.refresh();
+		} else if (is("tui.select.up")) this.move(-1, true);
+		else if (is("tui.select.down")) this.move(1, true);
+		else if (is("tui.select.pageUp")) this.move(-this.height);
+		else if (is("tui.select.pageDown")) this.move(this.height);
+		else if (is("tui.select.confirm")) {
+			if (node) this.done({ action: "load", hash: node.hash });
+		} else if (is("app.tree.editLabel")) {
+			if (node) this.done({ action: "save", hash: node.hash });
+		} else if (is("app.message.copy")) {
+			if (node) copyToClipboard(node.hash).catch(e => this.notify(String(e)));
+		} else if (is("tui.select.cancel")) {
+			if (!this.query) return this.done();
+			this.query = "";
+			this.refresh();
+		} else if (is("tui.editor.deleteCharBackward")) {
+			this.query = this.query.slice(0, -1);
+			this.refresh();
+		} else {
+			const text = decodePrintableKey(data) ?? data;
+			if ([...text].some(c => c < " " || (c >= "\x7f" && c <= "\x9f"))) return;
+			this.query += text;
+			this.refresh();
+		}
 		this.tui.requestRender();
 	}
 }
 
 function pickChain(ctx: ExtensionCommandContext, forest: Forest, opts: ViewOptions) {
 	return ctx.ui.custom<Pick | undefined>((tui, theme, keys, done) =>
-		new SibTreeView(tui, theme, forest, opts, done, msg => ctx.ui.notify(msg, "error"),
-			data => keys.matches(data, "app.tree.filter.labeledOnly")));
+		new SibTreeView(tui, theme, keys, forest, opts, done, msg => ctx.ui.notify(msg, "error")));
 }
 
 /* Commands */
