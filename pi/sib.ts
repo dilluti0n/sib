@@ -190,6 +190,8 @@ const key = Symbol.for("sib.pi.session");
 type SibSession = {
 	tips: Set<string>;
 	anchors: Map<string, string>; // Pi entry ID -> Sib hash, current Pi session only
+	// The pi of the newest extension instance; a replaced session's pi is stale.
+	pi?: ExtensionAPI;
 };
 const runtime = globalThis as typeof globalThis & { [key]?: SibSession };
 const session: SibSession = runtime[key] ??= { tips: new Set(), anchors: new Map() };
@@ -458,6 +460,13 @@ async function checkout(ctx: ExtensionCommandContext, hash: string) {
 			for (const { hash, message } of toPiMessages(chain, apiOf)) session.anchors.set(sm.appendMessage(message), hash);
 			session.tips.add(hash);
 		},
+		async withSession(ctx) {
+			// Any tool's <prefix>:model names the model.
+			const id = chain.map(({ trace }) => Object.entries(trace).find(([k]) => k.split(":").at(-1) === "model")?.[1])
+				.findLast(Boolean);
+			const model = id && ctx.modelRegistry.getAvailable().find(m => m.id === id);
+			if (model) await session.pi?.setModel(model);
+		},
 	});
 }
 
@@ -485,6 +494,7 @@ async function browse(ctx: ExtensionCommandContext, args: string) {
 }
 
 export default function (pi: ExtensionAPI) {
+	session.pi = pi;
 	pi.on("turn_end", (_, ctx) => sync(ctx));
 	pi.on("agent_settled", (_, ctx) => sync(ctx));
 	pi.on("session_shutdown", async (event, ctx) => {
