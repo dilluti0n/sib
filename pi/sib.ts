@@ -38,8 +38,13 @@ async function readGraph(range: string[]) {
 	return jsonl<LogRow>(await sib(["log", "--jsonl", "--oneline", ...range]));
 }
 
-async function readChain(hash: string) {
-	return jsonl<Trace>(await sib(["rev-jsonl", hash]));
+async function revList(tip: string, base?: string) {
+	return (await sib(["rev-list", tip, ...(base ? ["^" + base] : [])])).split("\n");
+}
+
+async function readChain(tip: string) {
+	const [hashes, traces] = await Promise.all([revList(tip), sib(["rev-jsonl", tip]).then(jsonl<Trace>)]);
+	return traces.map((trace, i) => ({ hash: hashes[i], trace }));
 }
 
 function commit(parent: string | undefined, traces: object[]) {
@@ -107,32 +112,42 @@ function toPiMessage(t: Trace) {
 const key = Symbol.for("sib.pi.session");
 type SibSession = {
 	tips: Set<string>;
-	head?: { entry: string; hash: string };
+	anchors: Map<string, string>; // Pi entry ID -> Sib hash, current Pi session only
 };
 const runtime = globalThis as typeof globalThis & { [key]?: SibSession };
-const session: SibSession = runtime[key] ??= { tips: new Set<string>() };
+const session: SibSession = runtime[key] ??= { tips: new Set(), anchors: new Map() };
 
 let queue = Promise.resolve();
 
-function advance(entry: string, hash: string) {
-	if (session.head) session.tips.delete(session.head.hash);
-	session.tips.add(hash);
-	session.head = { entry, hash };
+function headOf(branch: SessionEntry[]) {
+	const entry = branch.findLast(e => session.anchors.has(e.id));
+	return entry && session.anchors.get(entry.id);
 }
 
 async function commitBranch(branch: SessionEntry[]) {
-	const head = session.head;
-	const i = head ? branch.findLastIndex(e => e.id === head.entry) : -1;
-	if (head && i < 0) throw new Error("Pi branch changed; select a chain in /sib");
-	const traces = Array.from(toTraces(branch.slice(i + 1)));
+	const { tips, anchors } = session;
+	const base = headOf(branch);
+	const rest = branch.slice(branch.findLastIndex(e => anchors.has(e.id)) + 1);
+	const perEntry = rest.map(e => Array.from(toTraces([e])));
+	const traces = perEntry.flat();
 	if (!traces.length) return;
-	advance(branch.at(-1)!.id, await commit(head?.hash, traces));
+	const tip = await commit(base, traces);
+	const hashes = await revList(tip, base);
+	if (hashes.length !== traces.length) throw new Error(`unexpected chain below ${tip}`);
+	let n = 0;
+	rest.forEach((e, i) => {
+		n += perEntry[i].length;
+		const hash = n ? hashes[n - 1] : base;
+		if (hash) anchors.set(e.id, hash);
+	});
+	if (base) tips.delete(base);
+	tips.add(tip);
 }
 
 function sync(ctx: ExtensionContext) {
 	if (!ctx.sessionManager.getSessionFile()) return;
 	const branch = ctx.sessionManager.getBranch();
-	// Pi resends a failed prompt on a new branch; don't let the head follow the dead one.
+	// Pi resends the prompt of a failed run; committing the attempt would leave a dead tip.
 	const last = branch.findLast(e => e.type === "message");
 	if (last?.type === "message" && last.message.role === "assistant" && last.message.stopReason === "error") return;
 	queue = queue.then(() => commitBranch(branch)).catch(error => {
@@ -263,11 +278,10 @@ function pickChain(ctx: ExtensionCommandContext, forest: Forest, opts: ViewOptio
 
 async function checkout(ctx: ExtensionCommandContext, hash: string) {
 	await ctx.waitForIdle();
-	const traces = await readChain(hash);
+	const chain = await readChain(hash);
 	await ctx.newSession({
 		async setup(sm) {
-			for (const t of traces) sm.appendMessage(toPiMessage(t));
-			session.head = { entry: sm.getLeafId()!, hash };
+			for (const { hash, trace } of chain) session.anchors.set(sm.appendMessage(toPiMessage(trace)), hash);
 			session.tips.add(hash);
 		},
 	});
@@ -284,7 +298,7 @@ async function browse(ctx: ExtensionCommandContext, args: string) {
 	if (ctx.mode !== "tui") throw new Error("The Sib tree requires interactive mode");
 	if (args.startsWith("-")) throw new Error("usage: /sib [<range>]");
 	const range = !!args;
-	const current = session.head?.hash;
+	const current = headOf(ctx.sessionManager.getBranch());
 
 	const rows = await readGraph(range ? [args] : ["--all", ...session.tips]);
 	if (!rows.length) return ctx.ui.notify("No Sib history in this range", "info");
@@ -299,13 +313,13 @@ async function browse(ctx: ExtensionCommandContext, args: string) {
 export default function (pi: ExtensionAPI) {
 	pi.on("turn_end", (_, ctx) => sync(ctx));
 	pi.on("agent_settled", (_, ctx) => sync(ctx));
-	pi.on("session_shutdown", async event => {
+	pi.on("session_shutdown", async (event, ctx) => {
 		await queue;
-		const hash = session.head?.hash;
+		const hash = headOf(ctx.sessionManager.getBranch());
 		// Print after Pi restores the terminal, including on signals.
 		if (event.reason === "quit" && hash)
 			process.once("exit", () => process.stdout.write(`Sib chain: ${hash}\n`));
-		if (event.reason !== "reload") delete session.head;
+		if (event.reason !== "reload") session.anchors.clear();
 	});
 
 	pi.registerCommand("sib", {
