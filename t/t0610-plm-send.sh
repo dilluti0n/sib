@@ -147,6 +147,15 @@ pass "plm-send fails when the header command fails"
     fail "no request is sent when the header command fails"
 pass "no request is sent when the header command fails"
 
+# A failing pass piped into sed exits 0 with no output.
+! PLM_HEADER_CMD='false | sed p' FAKE_CURL_LOG="$TMPDIR_ROOT/curl.log" \
+    plm_send "$TMPDIR_ROOT/json.http" >/dev/null 2>&1 ||
+    fail "plm-send fails when the header command prints nothing"
+pass "plm-send fails when the header command prints nothing"
+[[ ! -e $TMPDIR_ROOT/curl.log ]] ||
+    fail "no request is sent without auth headers"
+pass "no request is sent without auth headers"
+
 # Enough deltas to fill the display pipe after its reader is gone
 long_body() {
     local i
