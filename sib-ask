@@ -55,6 +55,31 @@ shift $((OPTIND - 1))
 
 [[ -n $ref ]] && sib save -- "$ref"
 
+# Where this run found HEAD; empty if unborn. HEAD moves only from
+# where this run left it, so it never overwrites another sib ask.
+head=$(sib rev-parse HEAD 2>/dev/null) || head=
+
+update_head() {
+    if [[ -z $head && -n $noderef ]]; then
+        # git refuses to detach a HEAD that points to an unborn ref on
+        # any old value, so the first move of sib ask -n from one is
+        # unchecked.
+        sib update-ref -m "$1" --no-deref HEAD "$2" 2>/dev/null
+    else
+        sib update-ref -m "$1" ${noderef:+"$noderef"} HEAD "$2" "$head" 2>/dev/null
+    fi
+}
+
+move_head() {
+    if update_head "$1" "$2"; then
+        head=$2
+    elif [[ $(sib rev-parse HEAD 2>/dev/null) != "$head" ]]; then
+        die "HEAD was moved by someone else; this chain is at $2"
+    else
+        die 'fail to update HEAD'
+    fi
+}
+
 if [[ -z $parent ]]; then
     # -n is set, should detach HEAD to not taint existing ref
     noderef=--no-deref
@@ -88,7 +113,7 @@ fi
 reflog=$(sib show "$parent:content" 2>/dev/null | tr -s '[:space:]' ' ' | cut -c1-72) || :
 
 [[ -n $only_chain ]] && {
-    sib update-ref -m "ask (user): ${reflog:-$parent}" ${noderef:+"$noderef"} HEAD "$parent"
+    move_head "ask (user): ${reflog:-$parent}" "$parent"
     exit
 }
 
@@ -108,7 +133,7 @@ while :; do
     new=$(sib chain-jsonl -p "$parent" <<<"$items") || die something wrong
     [[ -n $new ]] || die "sib chain-jsonl -p $parent gives empty output"
 
-    sib update-ref -m "ask: ${reflog:-$new}" ${noderef:+"$noderef"} HEAD "$new"
+    move_head "ask: ${reflog:-$new}" "$new"
 
     [[ $(sib rev-jsonl --max-count=1 "$new" | jq -r '.type // empty') == function_call ]] || break
 
@@ -120,7 +145,7 @@ while :; do
     # Continue from the call, not HEAD: another sib ask may have moved it
     parent=$(sib chain-jsonl -p "$new" <<<"$out") || exit 10
     reflog="tool output of $new"
-    sib update-ref -m "ask (tool): $new" ${noderef:+"$noderef"} HEAD "$parent"
+    move_head "ask (tool): $new" "$parent"
 
     # Show each output squeezed to one line, like plm-send does for
     # calls. Only now: the tool has run, so keep its output even if

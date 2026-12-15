@@ -139,11 +139,18 @@ sib update-ref HEAD "$OTHER_CHAIN"
 EOF
 chmod +x "$SIB_DIR/tools/move_head"
 other=$(printf '%s\n' '{"type":"message","role":"user","content":"other"}' | sib chain-jsonl)
-printf 'use a tool' |
+status=0
+err=$(printf 'use a tool' |
     OTHER_CHAIN=$other MOCK_FC_NAME=move_head MOCK_FUNCTION_CALL_ONCE="$TMPDIR_ROOT/fc-moved" \
-        sib ask -n >/dev/null 2>&1
-assert_eq $'message\nfunction_call\nfunction_call_output\nmessage' \
-    "$(sib rev-jsonl HEAD | jq -r .type)" \
+        sib ask -n 2>&1 >/dev/null) || status=$?
+assert_eq "1" "$status" "sib ask stops when a tool moves HEAD"
+
+assert_eq "$other" "$(sib rev-parse HEAD)" \
+    "sib ask does not take HEAD back from the tool that moved it"
+
+tip=$(sed -n 's/^fatal: HEAD was moved by someone else; this chain is at //p' <<<"$err")
+assert_eq $'message\nfunction_call\nfunction_call_output' \
+    "$(sib rev-jsonl "$tip" | jq -r .type)" \
     "sib ask chains the tool output on its call even if HEAD moved"
 
 rm -f "$TMPDIR_ROOT/fc-closed"

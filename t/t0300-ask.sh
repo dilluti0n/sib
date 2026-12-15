@@ -171,4 +171,25 @@ status=0
 printf 'plain' | sib ask >/dev/null 2>&1 || status=$?
 assert_eq "0" "$status" "sib ask exits 0 when the response ends with a message"
 
+#
+# Another sib ask moves HEAD
+#
+
+before=$(head_hash)
+other=$(printf '%s\n' '{"type":"message","role":"user","content":"other"}' | sib chain-jsonl)
+status=0
+err=$(printf 'racing' |
+    MOCK_SEND_HOOK="sib update-ref HEAD $other" sib ask 2>&1 >/dev/null) || status=$?
+assert_eq "1" "$status" "sib ask fails when HEAD is moved under it"
+
+assert_eq "$other" "$(head_hash)" \
+    "sib ask leaves HEAD where another sib ask moved it"
+
+tip=$(sed -n 's/^fatal: HEAD was moved by someone else; this chain is at //p' <<<"$err")
+assert_eq "$before" "$(parent_of "$(parent_of "$tip")")" \
+    "sib ask tells where its chain is when HEAD was moved"
+
+assert_eq $'racing\nmock assistant' "$(sib rev-jsonl "$tip" | tail -n 2 | jq -r .content)" \
+    "the chain of a sib ask that lost HEAD keeps the response"
+
 test_done

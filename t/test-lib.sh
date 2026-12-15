@@ -355,6 +355,9 @@ if [[ -n ${MOCK_PLM_FAIL:-} ]]; then
     exit 42
 fi
 
+# Lets a test act while the request is in flight, as another sib ask would
+[[ -z ${MOCK_SEND_HOOK:-} ]] || bash -c "$MOCK_SEND_HOOK"
+
 # fd 3 is Sib's human-readable streaming output. Like plm-send, a
 # display that cannot be written does not fail the request.
 (printf 'mock assistant\n' >&3) 2>/dev/null || :
