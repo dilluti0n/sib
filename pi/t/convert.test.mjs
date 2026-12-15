@@ -43,7 +43,7 @@ assert.deepEqual(reasoning, [
 	{ type: "reasoning", summary: "plan", encrypted_content: "ENC", "pi:model": "gpt" },
 	{ type: "reasoning", summary: "hmm", "anthropic:signature": "SIG", "pi:model": "claude" },
 	{ type: "reasoning", "anthropic:data": "DATA", "pi:model": "claude" },
-	{ type: "reasoning", summary: "g", encrypted_content: "GSIG", "pi:model": "gemini" },
+	{ type: "reasoning", summary: "g", "pi:thinkingSignature": "GSIG", "pi:model": "gemini" },
 ]);
 const call = traces(tip).find(t => t.type === "function_call");
 assert.deepEqual(Object.keys(call).sort(), ["call_id", "content", "name", "pi:model", "type"]);

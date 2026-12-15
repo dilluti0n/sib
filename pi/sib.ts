@@ -78,7 +78,7 @@ function* toTraces(entries: SessionEntry[]) {
 						if (c.redacted) yield { type: "reasoning", "anthropic:data": signature, ...pi };
 						else yield { type: "reasoning", summary: c.thinking, "anthropic:signature": signature, ...pi };
 					} else if (!c.redacted) {
-						yield { type: "reasoning", summary: c.thinking, ...encrypted(signature), ...pi };
+						yield { type: "reasoning", summary: c.thinking, ...signatureFields(m.api, signature), ...pi };
 					}
 				}
 				if (c.type === "text")
@@ -99,13 +99,15 @@ function callId(id: string): string {
 
 // openai-responses keeps the whole reasoning item; sib ask keeps only its
 // encrypted_content.
-function encrypted(signature?: string): Trace {
+function signatureFields(api: string, signature?: string): Trace {
 	if (!signature) return {};
-	try {
-		const item = JSON.parse(signature);
-		if (item?.type === "reasoning") return item.encrypted_content ? { encrypted_content: item.encrypted_content } : {};
-	} catch {}
-	return { encrypted_content: signature };
+	if (api === "openai-responses") {
+		try {
+			const item = JSON.parse(signature);
+			if (item?.type === "reasoning") return item.encrypted_content ? { encrypted_content: item.encrypted_content } : {};
+		} catch {}
+	}
+	return { "pi:thinkingSignature": signature };
 }
 
 function toThinking(t: Trace, api: string): ThinkingContent {
@@ -113,7 +115,8 @@ function toThinking(t: Trace, api: string): ThinkingContent {
 	if (t["anthropic:data"]) return { type: "thinking", thinking: "[Reasoning redacted]",
 		thinkingSignature: t["anthropic:data"], redacted: true };
 	if (t["anthropic:signature"]) return { type: "thinking", thinking, thinkingSignature: t["anthropic:signature"] };
-	// Older Pi chains also stored Anthropic signatures here.
+	if (t["pi:thinkingSignature"]) return { type: "thinking", thinking, thinkingSignature: t["pi:thinkingSignature"] };
+	// Older Pi chains stored other providers' signatures here too.
 	const value = t.encrypted_content;
 	if (!value) return { type: "thinking", thinking };
 	return { type: "thinking", thinking, thinkingSignature: api !== "openai-responses" ? value : JSON.stringify({
