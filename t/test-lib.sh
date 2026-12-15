@@ -416,3 +416,9 @@ done
 test_done() {
     printf '1..%d\n' "$tests"
 }
+
+# Skip the whole file, e.g. for a missing optional dependency
+test_skip() {
+    printf '1..0 # SKIP %s\n' "$*"
+    exit 0
+}

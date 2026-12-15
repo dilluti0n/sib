@@ -13,3 +13,21 @@ jobs:
       - uses: actions/checkout@v7
 
       - run: shellcheck --version && make lint
+
+  pi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+
+      # Types come from the latest Pi, as in pi.yml
+      - name: Install Pi
+        run: |
+          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/pi" \
+              @earendil-works/pi-coding-agent
+          echo "PI_NODE_MODULES=$RUNNER_TEMP/pi/node_modules" >>"$GITHUB_ENV"
+
+      - run: make lint-pi

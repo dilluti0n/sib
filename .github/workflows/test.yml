@@ -7,6 +7,11 @@ on:
   workflow_call:
 
 jobs:
+  pi:
+    # Not a release gate: the extension is not in the tarball
+    if: github.ref_type != 'tag'
+    uses: ./.github/workflows/pi.yml
+
   linux:
     strategy:
       fail-fast: false

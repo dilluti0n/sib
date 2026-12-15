@@ -34,6 +34,19 @@ doc: ${MAN}
 lint:
 	shellcheck -S info ${LINT}
 
+# The extension is type-checked against the installed Pi.
+PI_INSTALL = ${HOME}/.pi/agent/install
+PI_NODE_MODULES ?= ${PI_INSTALL}/releases/$(shell cat ${PI_INSTALL}/current-version 2>/dev/null)/node_modules
+BIOME = npx --yes @biomejs/biome@2.6.11
+TSC = npx --yes -p typescript@7.0.2 tsc
+
+lint-pi:
+	ln -sfn "${PI_NODE_MODULES}" pi/node_modules
+	cd pi && ${BIOME} check && ${TSC} --noEmit
+
+format-pi:
+	cd pi && ${BIOME} check --write
+
 lint-doc:
 	@for f in ${RST}; do echo "rst2html --strict $$f"; \
 		rst2html --strict "$$f" >/dev/null || exit 1; done
@@ -65,4 +78,4 @@ uninstall:
 		rm -f -- "${DESTDIR}${MANDIR}/man$${m##*.}/$${m##*/}"; \
 	done
 
-.PHONY: install uninstall tarball doc clean lint lint-doc test ${T}
+.PHONY: install uninstall tarball doc clean lint lint-pi format-pi lint-doc test ${T}
