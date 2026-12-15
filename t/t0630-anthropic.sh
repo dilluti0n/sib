@@ -105,6 +105,19 @@ assert_eq '["adaptive","text","tool_use","tool_result"]' \
     "$(jq -c '[.thinking.type,.messages[].content[].type]' "$FIX/request")" \
     'Anthropic can continue an OpenAI tool exchange without encrypted reasoning'
 
+# Ids from other vendors may use characters Anthropic refuses.
+long=call_$(printf '%070d' 0)
+chain=$(printf '%s\n' \
+    "{\"type\":\"function_call\",\"call_id\":\"call_a|fc_b\",\"name\":\"bash\",\"content\":\"{}\"}" \
+    '{"type":"function_call_output","call_id":"call_a|fc_b","content":"ok"}' \
+    "{\"type\":\"function_call\",\"call_id\":\"$long\",\"name\":\"bash\",\"content\":\"{}\"}" \
+    "{\"type\":\"function_call_output\",\"call_id\":\"$long\",\"content\":\"ok\"}" |
+    sib chain-jsonl -p HEAD~1)
+sib rev-jsonl "$chain" | sib plm anthropic 3>/dev/null >/dev/null
+assert_eq "[\"call_a_fc_b\",\"call_a_fc_b\",\"${long:0:64}\",\"${long:0:64}\"]" \
+    "$(jq -c '[.messages[].content[] | .id // .tool_use_id // empty]' "$FIX/request")" \
+    'tool ids are mapped to what Anthropic accepts, alike on both ends'
+
 rm -f "$FIX/request"
 expect_fail 'fails when the header command prints nothing' \
     env PLM_HEADER_CMD='false | sed p' sib plm anthropic < <(sib rev-jsonl HEAD)

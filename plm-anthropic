@@ -25,14 +25,17 @@ request() {
         --argjson max "${PLM_MAX_TOKENS:-4096}" --argjson stream "${PLM_USE_STREAM:-true}" \
         --argjson thinking "${PLM_THINKING:-null}" \
         --arg choice "${PLM_TOOL_CHOICE:-}" --arg temp "${PLM_TEMP:-}" --arg top "${PLM_TOP_P:-}" '
+        # Anthropic takes ids matching ^[a-zA-Z0-9_-]+$; other vendors ids,
+        # such as call_x|fc_y, may not. Map both ends of a pair alike.
+        def id: .call_id | gsub("[^a-zA-Z0-9_-]"; "_") | .[:64];
         def block:
             if (.type // "message") == "message" then
                 {role, block:{type:"text", text:.content}}
             elif .type == "function_call" then
-                {role:"assistant", block:{type:"tool_use", id:.call_id, name,
+                {role:"assistant", block:{type:"tool_use", id:id, name,
                     input:(.content | fromjson)}}
             elif .type == "function_call_output" then
-                {role:"user", block:{type:"tool_result", tool_use_id:.call_id, content}}
+                {role:"user", block:{type:"tool_result", tool_use_id:id, content}}
             elif .type == "reasoning" then
                 if .["anthropic:signature"] then
                     {role:"assistant", block:{type:"thinking", thinking:.summary,
