@@ -82,6 +82,15 @@ rows() {
             (if .status then "[\(.status)] " else "" end) +
                 ([$type, $rest[]] | map(select(. != "")) | join(": "));
         def rstrip_nl: if endswith("\n") then .[:-1] | rstrip_nl else . end;
+        # Traces may hold raw terminal output; show control characters
+        # other than tab and newline in caret notation so printing the log
+        # cannot drive the terminal. JSON output keeps them as is.
+        def vis:
+            gsub("(?<c>[[:cntrl:]])"; .c | explode[0] |
+                if . == 9 or . == 10 then [.] | implode
+                elif . < 32 then "^" + ([. + 64] | implode)
+                elif . == 127 then "^?"
+                else "M-^" + ([. - 64] | implode) end);
         def full($hash):
             "chain \($hash)\n" +
             ([to_entries[] | select(.key != "content") | "\(.key): \(.value | rstrip_nl)\n"] | join("")) +
@@ -96,8 +105,8 @@ rows() {
             ([(if $hash == $head then "HEAD" else empty end), $labels[]]
                 | if length == 0 then "" else " (" + join(", ") + ")" end) as $decor |
             if $mode == "text" then
-                if $brief then "\($short)\($decor) \($t | summary)"
-                else (if . > 0 then "\n---\n\n" else "" end) + ($t | full($hash + $decor)) end
+                if $brief then "\($short)\($decor) \($t | summary | vis)"
+                else (if . > 0 then "\n---\n\n" else "" end) + ($t | full($hash + $decor) | vis) end
             elif $mode == "graph" then
                 [$hash, $p, ($short + $decor + " " + ($t | summary | gsub("[[:cntrl:]]"; " ") | .[:96]))] | join("\t")
             else

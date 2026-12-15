@@ -34,4 +34,10 @@ assert_eq "$root" "$(sib log --json "$root..$a" | jq -r '.[0].parent')" 'range p
 assert_contains "$(sib log --graph "$root..$a")" 'first' 'graph displays range without parent'
 assert_eq 3 "$(sib log --all --oneline | awk 'END { print NR }')" 'plain log can include all tips'
 expect_fail 'conflicting renderers rejected' sib log --graph --json
+
+esc=$(sib chain-jsonl -p "$b" <<<'{"role":"tool","content":"x\u001b]99;p=?;\u0007y\tz\r\u009bw\nnext"}')
+assert_eq 0 "$(sib log "$esc" | tr -d '\t\n' | LC_ALL=C grep -c '[[:cntrl:]]')" 'text log escapes control characters'
+assert_contains "$(sib log "$esc")" $'x^[]99;p=?;^Gy\tz^MM-^[w\nnext' 'text log keeps tab and newline'
+assert_contains "$(sib log --oneline "$esc")" 'x^[]99;p=?;^Gy z M-^[w' 'oneline log escapes control characters'
+assert_eq $'x\e]99;p=?;\ay\tz\r\u009bw\nnext' "$(sib log --json "$esc^!" | jq -j '.[0].trace.content')" 'JSON keeps raw content'
 test_done
