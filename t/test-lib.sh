@@ -264,7 +264,10 @@ for program in "$SOURCE_DIR"/sib-*; do
     cp "$program" "$RUNTIME/"
 done
 
-chmod +x "$RUNTIME"/sib "$RUNTIME"/sib-*
+# The real HTTP layer; tests fake curl beneath it
+cp "$SOURCE_DIR/plm-http" "$RUNTIME/"
+
+chmod +x "$RUNTIME"/sib "$RUNTIME"/sib-* "$RUNTIME"/plm-http
 
 export PATH="$RUNTIME:$PATH"
 

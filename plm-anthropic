@@ -123,31 +123,13 @@ display() {
 
 req=$(request)
 
-# Run the header command before curl so a failure stops the request.
-# A pipeline like `pass ... | sed ...' succeeds with no output when
-# pass fails.
-auth=
-if [[ -n ${PLM_HEADER_CMD:-} ]]; then
-    auth=$(sh -c "$PLM_HEADER_CMD") && [[ -n $auth ]] || {
-        echo "header command failed: $PLM_HEADER_CMD" >&2
-        exit 1
-    }
-fi
-
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-{
-    echo 'Content-Type: application/json'
-    echo 'anthropic-version: 2023-06-01'
-    [[ -z $auth ]] || printf '%s\n' "$auth"
-} >"$tmp/headers"
 
-curl -sS -N --fail-with-body -D "$tmp/http" -H @"$tmp/headers" \
-    --data-binary @- "$PLM_ENDPOINT" <<<"$req" | tee "$tmp/body" | display || {
-    jq -r '.error.message // empty' "$tmp/body" >&2 || :
-    exit 1
-}
-if grep -qi '^content-type: *text/event-stream' "$tmp/http"; then
+# display shows only event stream lines, so a JSON body passes unseen
+plm-http -D "$tmp/headers" -H 'anthropic-version: 2023-06-01' <<<"$req" |
+    tee "$tmp/body" | display
+if grep -qi '^content-type: *text/event-stream' "$tmp/headers"; then
     items=$(assemble <"$tmp/body" | response)
     printf '%s\n' "$items"
 else

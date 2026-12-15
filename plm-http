@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Copyright 2026 Hee-Suk Kim <hskim@dilluti0n.com>
+# SPDX-License-Identifier: GPL-3.0-only
+
+set -o pipefail
+
+usage() {
+    cat <<EOF
+usage: ${0##*/} [-D <file>] [-H <header>]...
+POST stdin to PLM_ENDPOINT and print the body of a 2xx JSON or event
+stream response as it arrives. Otherwise report the status and body on
+stderr and exit 1.
+  -D     Write the response headers to <file>, as curl -D does
+  -H     Extra request header, may be repeated
+PLM_HEADER_CMD prints the auth headers; without it, none are sent.
+PLM_RETRY sets the retries on transient errors (default 3).
+EOF
+}
+
+dump= extra=()
+while getopts hD:H: o; do
+    case $o in
+        h) usage; exit 0 ;;
+        D) dump=$OPTARG ;;
+        H) extra+=("$OPTARG") ;;
+        *) usage >&2; exit 1 ;;
+    esac
+done
+shift $((OPTIND - 1))
+[[ $# -eq 0 ]] || { usage >&2; exit 1; }
+
+: "${PLM_ENDPOINT:?PLM_ENDPOINT is not set}"
+
+# Run the header command before curl so a failure stops the request.
+# A pipeline like `pass ... | sed ...' succeeds with no output when
+# pass fails.
+auth=
+if [[ -n ${PLM_HEADER_CMD:-} ]]; then
+    auth=$(sh -c "$PLM_HEADER_CMD") && [[ -n $auth ]] || {
+        echo "header command failed: $PLM_HEADER_CMD" >&2
+        exit 1
+    }
+fi
+
+# Read headers from a file so the key does not show up in argv (ps, /proc)
+headers() {
+    echo 'Content-Type: application/json'
+    ((${#extra[@]} == 0)) || printf '%s\n' "${extra[@]}"
+    [[ -z $auth ]] || printf '%s\n' "$auth"
+}
+
+curl -sS -N -i --suppress-connect-headers -H @<(headers) \
+     --retry "${PLM_RETRY:-3}" --retry-delay 1 \
+     --data-binary @- "$PLM_ENDPOINT" | {
+    shopt -s nocasematch
+
+    # Headers of the final response; skip 1xx interim responses
+    status= ctype= head=
+    while IFS= read -r line; do
+        line=${line%$'\r'}
+        case $line in
+            HTTP/*)         status=${line#* }; status=${status%% *}; head= ;;
+            content-type:*) ctype=${line#*:}; ctype=${ctype# } ;;
+            '')             [[ $status == 1* ]] || break; continue ;;
+        esac
+        head+=$line$'\n'
+    done
+
+    if [[ -z $status ]]; then
+        echo 'no HTTP response' >&2
+        exit 1
+    elif [[ $status != 2* ]]; then
+        echo "HTTP $status from $PLM_ENDPOINT" >&2
+        cat >&2
+        echo >&2
+        exit 1
+    fi
+
+    case $ctype in
+        application/json* | text/event-stream*) ;;
+        *)
+            echo "unexpected content-type: ${ctype:-(none)}" >&2
+            cat >&2
+            echo >&2
+            exit 1
+            ;;
+    esac
+
+    [[ -z $dump ]] || printf %s "$head" >"$dump" || exit
+    exec cat
+}

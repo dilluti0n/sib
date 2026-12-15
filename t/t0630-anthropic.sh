@@ -17,12 +17,12 @@ cat >"$RUNTIME/curl" <<'EOF'
 set -eu
 while (($#)); do
     case $1 in
-        -D) echo "Content-Type: ${CTYPE:-application/json}" >"$2" ;;
         -H) cp "${2#@}" "$FIX/headers" ;;
     esac
     shift
 done
 cat >"$FIX/request"
+printf 'HTTP/1.1 %s X\r\nContent-Type: %s\r\n\r\n' "${STATUS:-200}" "${CTYPE:-application/json}"
 cat "$FIX/body"
 EOF
 chmod +x "$RUNTIME/curl"
@@ -117,6 +117,10 @@ sib rev-jsonl "$chain" | sib plm anthropic 3>/dev/null >/dev/null
 assert_eq "[\"call_a_fc_b\",\"call_a_fc_b\",\"${long:0:64}\",\"${long:0:64}\"]" \
     "$(jq -c '[.messages[].content[] | .id // .tool_use_id // empty]' "$FIX/request")" \
     'tool ids are mapped to what Anthropic accepts, alike on both ends'
+
+printf '<h1>overloaded</h1>' >"$FIX/body"
+assert_contains "$(STATUS=529 CTYPE=text/html sib plm anthropic < <(sib rev-jsonl HEAD) 2>&1 3>/dev/null)" \
+    '<h1>overloaded</h1>' 'reports an error body that is not JSON'
 
 rm -f "$FIX/request"
 expect_fail 'fails when the header command prints nothing' \
