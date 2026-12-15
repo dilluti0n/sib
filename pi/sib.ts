@@ -73,13 +73,8 @@ function* toTraces(entries: SessionEntry[]) {
 			const pi = { "pi:model": m.model };
 			for (const c of m.content) {
 				if (c.type === "thinking") {
-					const signature = c.thinkingSignature;
-					if (m.api === "anthropic-messages" && signature) {
-						if (c.redacted) yield { type: "reasoning", "anthropic:data": signature, ...pi };
-						else yield { type: "reasoning", summary: c.thinking, "anthropic:signature": signature, ...pi };
-					} else if (!c.redacted) {
-						yield { type: "reasoning", summary: c.thinking, ...signatureFields(m.api, signature), ...pi };
-					}
+					const trace = reasoningTrace(m.api, c);
+					if (trace) yield { ...trace, ...pi };
 				}
 				if (c.type === "text")
 					yield { type: "message", role: m.role, content: c.text, ...pi };
@@ -97,17 +92,23 @@ function callId(id: string): string {
 	return id.split("|")[0];
 }
 
-// openai-responses keeps the whole reasoning item; sib ask keeps only its
-// encrypted_content.
-function signatureFields(api: string, signature?: string): Trace {
-	if (!signature) return {};
+function reasoningTrace(api: string, c: ThinkingContent): Trace | undefined {
+	const signature = c.thinkingSignature;
+	if (c.redacted) {
+		if (api === "anthropic-messages" && signature) return { type: "reasoning", "anthropic:data": signature };
+		return undefined;
+	}
+	const trace = { type: "reasoning", summary: c.thinking };
+	if (!signature) return trace;
+	if (api === "anthropic-messages") return { ...trace, "anthropic:signature": signature };
 	if (api === "openai-responses") {
+		// Pi keeps the whole reasoning item; sib ask keeps only its encrypted_content.
 		try {
 			const item = JSON.parse(signature);
-			if (item?.type === "reasoning") return item.encrypted_content ? { encrypted_content: item.encrypted_content } : {};
+			if (item?.type === "reasoning") return item.encrypted_content ? { ...trace, encrypted_content: item.encrypted_content } : trace;
 		} catch {}
 	}
-	return { "pi:thinkingSignature": signature };
+	return { ...trace, "pi:thinkingSignature": signature };
 }
 
 function toThinking(t: Trace, api: string): ThinkingContent {
