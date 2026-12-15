@@ -85,7 +85,7 @@ A *<name>* is where a conversation is, or will be, stored. *n* and
 taken as is. HEAD is not a name, and a name may not carry a *<suffix>*.
 **sib rev-parse --ref** *<name>* prints the ref.
 
-Taken by **save**, **save -d**, **ask -t** and **switch -t**/**-f**.
+Taken by **save**, **save -d** and **switch -t**/**-f**.
 
 Refname
 -------
