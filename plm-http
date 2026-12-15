@@ -33,16 +33,17 @@ shift $((OPTIND - 1))
 
 # Run the header command before curl so a failure stops the request.
 # A pipeline like `pass ... | sed ...' succeeds with no output when
-# pass fails.
+# pass fails. Feed it on stdin: an argv is visible to every user (ps,
+# /proc), and the command must not read the request body.
 auth=
 if [[ -n ${PLM_HEADER_CMD:-} ]]; then
-    auth=$(sh -c "$PLM_HEADER_CMD") && [[ -n $auth ]] || {
+    auth=$(sh <<<"$PLM_HEADER_CMD") && [[ -n $auth ]] || {
         echo "header command failed: $PLM_HEADER_CMD" >&2
         exit 1
     }
 fi
 
-# Read headers from a file so the key does not show up in argv (ps, /proc)
+# Read headers from a file so the key does not show up in argv
 headers() {
     echo 'Content-Type: application/json'
     ((${#extra[@]} == 0)) || printf '%s\n' "${extra[@]}"

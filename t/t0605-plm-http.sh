@@ -40,8 +40,12 @@ assert_contains "$(plm-http </dev/null 2>&1)" '<p>login</p>' \
 assert_contains "$(plm-http </dev/null 2>&1)" 'no HTTP response' 'notices a missing response'
 
 printf 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{}\n' >"$FIX/response"
-PLM_HEADER_CMD='echo "x-api-key: k"' plm-http -H 'v: 1' </dev/null >/dev/null
-assert_eq $'Content-Type: application/json\nv: 1\nx-api-key: k' "$(<"$FIX/headers")" \
+# The header command neither shows in argv nor reads the request
+PLM_HEADER_CMD='cat >/dev/null; ps -o args= -p $$ >"$FIX/argv"; echo "x-api-key: s3cr3t"' \
+    plm-http -H 'v: 1' <<<'{"req":1}' >/dev/null
+assert_eq $'Content-Type: application/json\nv: 1\nx-api-key: s3cr3t' "$(<"$FIX/headers")" \
     'sends extra headers, then the auth headers'
+assert_eq '{"req":1}' "$(<"$FIX/request")" 'the header command does not read the request'
+assert_not_contains "$(<"$FIX/argv")" s3cr3t 'the header command is not in argv'
 
 test_done
