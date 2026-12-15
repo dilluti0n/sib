@@ -21,7 +21,7 @@ openai() {
 }
 
 usage() {
-    echo 'usage: sib plm openai'
+    echo 'usage: sib plm <openai|anthropic>'
 }
 
 if [[ $# != 1 ]]; then
@@ -30,6 +30,7 @@ if [[ $# != 1 ]]; then
 fi
 case $1 in
     openai) openai ;;
+    anthropic) exec plm-anthropic ;;
     -h|--help) usage ;;
     *) usage >&2; exit 1 ;;
 esac
