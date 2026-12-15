@@ -491,7 +491,7 @@ cmd_symbolic_ref() {
 
 usage() {
     cat <<EOF >&2
-usage: sib <ask|log|show|switch|save|tool> [-h ...]
+usage: sib <ask|log|show|switch|save|tool|remote|fetch|push> [-h ...]
        sib edit <chain-ish>
        sib plm <openai|anthropic>
        sib status
