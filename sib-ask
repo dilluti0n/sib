@@ -117,8 +117,7 @@ while :; do
     # and ask again; if they cannot run, leave HEAD on the call.
     out=$(jq -c 'select(.type == "function_call")' <<<"$items" | sib tool run) || exit 10
 
-    # A tool may have moved HEAD (e.g. sib edit); continue from there
-    new=$(sib rev-parse HEAD)
+    # Continue from the call, not HEAD: another sib ask may have moved it
     parent=$(sib chain-jsonl -p "$new" <<<"$out") || exit 10
     reflog="tool output of $new"
     sib update-ref -m "ask (tool): $new" ${noderef:+"$noderef"} HEAD "$parent"

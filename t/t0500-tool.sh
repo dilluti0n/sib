@@ -132,6 +132,20 @@ assert_eq "call_once" \
     "$(sib rev-jsonl HEAD | jq -r 'select(.type == "function_call_output") | .call_id')" \
     "sib ask runs only the calls of the latest response"
 
+# A tool moves HEAD away, as another sib ask would
+cat >"$SIB_DIR/tools/move_head" <<'EOF'
+#!/usr/bin/env bash
+sib update-ref HEAD "$OTHER_CHAIN"
+EOF
+chmod +x "$SIB_DIR/tools/move_head"
+other=$(printf '%s\n' '{"type":"message","role":"user","content":"other"}' | sib chain-jsonl)
+printf 'use a tool' |
+    OTHER_CHAIN=$other MOCK_FC_NAME=move_head MOCK_FUNCTION_CALL_ONCE="$TMPDIR_ROOT/fc-moved" \
+        sib ask -n >/dev/null 2>&1
+assert_eq $'message\nfunction_call\nfunction_call_output\nmessage' \
+    "$(sib rev-jsonl HEAD | jq -r .type)" \
+    "sib ask chains the tool output on its call even if HEAD moved"
+
 rm -f "$TMPDIR_ROOT/fc-closed"
 printf 'use a tool' |
     run_closed_stdout env MOCK_FUNCTION_CALL_ONCE="$TMPDIR_ROOT/fc-closed" \
