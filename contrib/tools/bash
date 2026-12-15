@@ -1,4 +1,17 @@
 #!/usr/bin/env bash
-# stdin: {"command": "..."}
-cmd=$(jq -r .command) || exit
-exec bash -c "$cmd" 2>&1 </dev/null
+# stdin: {"command": "...", "timeout": <seconds>}
+in=$(cat)
+cmd=$(jq -r .command <<<"$in") || exit
+secs=$(jq -r '.timeout // empty | if type == "number" and . > 0 then . else "bad" end' \
+    <<<"$in") || exit
+[[ $secs != bad ]] || { echo "timeout must be a positive number of seconds"; exit 1; }
+[[ -n $secs ]] || exec bash -c "$cmd" 2>&1 </dev/null
+
+# The outer 2>/dev/null only hides the shell's own "Killed" notice
+# with timeout(1).
+{ timeout -k 5 "$secs" bash -c "$cmd" 2>&1 </dev/null; } 2>/dev/null
+rc=$?
+if ((rc == 124 || rc == 137)); then
+    echo "[timed out after ${secs}s]"
+fi
+exit "$rc"

@@ -110,6 +110,13 @@ assert_eq "ok" \
     "$(printf '%s' '{"command":"echo ok"}' | "$SOURCE_DIR/contrib/tools/bash")" \
     "contrib bash tool runs the command"
 
+assert_eq "ok" \
+    "$(printf '%s' '{"command":"echo ok","timeout":10}' | "$SOURCE_DIR/contrib/tools/bash")" \
+    "contrib bash tool runs a command within its timeout"
+
+expect_fail "contrib bash tool rejects a non-numeric timeout" \
+    sh -c "printf '%s' '{\"command\":\"true\",\"timeout\":\"5\"}' | '$SOURCE_DIR/contrib/tools/bash'"
+
 status=0
 ask_out=$(printf 'use a tool' | MOCK_FUNCTION_CALL_ONCE="$TMPDIR_ROOT/fc-once" sib ask -n -i 4 4>"$TMPDIR_ROOT/ids" 2>/dev/null) ||
     status=$?

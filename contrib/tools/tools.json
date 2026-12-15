@@ -9,6 +9,10 @@
         "command": {
           "type": "string",
           "description": "The bash command to run."
+        },
+        "timeout": {
+          "type": "number",
+          "description": "Kill the command after this many seconds. No limit if omitted."
         }
       },
       "required": [
