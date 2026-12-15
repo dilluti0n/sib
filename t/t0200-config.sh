@@ -88,6 +88,14 @@ assert_contains "$(sib status)" \
     $'Vendor:   cyberdyne\nEndpoint: https://cyberdyne.example.invalid/v1\nModel:    skynet' \
     "status shows the vendor, its endpoint and model"
 
+sib config set vendor.other.model alternate
+sib config set vendor.other.apiCmd 'sib plm anthropic'
+status=$(SIB_VENDOR=other sib status)
+assert_contains "$status" 'Vendor:   other' 'status reports the vendor from SIB_VENDOR'
+assert_contains "$status" 'Model:    alternate' 'SIB_VENDOR selects the model'
+assert_contains "$status" 'sib plm anthropic' 'SIB_VENDOR selects the backend'
+assert_eq cyberdyne "$(sib config get sib.vendor)" 'SIB_VENDOR leaves the saved vendor alone'
+
 sib config set vendor.cyberdyne.headerCmd 'pass show cyberdyne'
 
 cat >"$RUNTIME/sib-header-probe" <<'EOF'

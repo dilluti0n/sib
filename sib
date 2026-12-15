@@ -527,7 +527,9 @@ export PATH="$script_dir:$PATH"
 
 # Priority: Env > config > Default; vendor.<sib.vendor>.* takes
 # priority over sib.{endpoint,model}
-vendor=$(cmd_config get sib.vendor 2>/dev/null)
+: "${SIB_VENDOR:=$(cmd_config get sib.vendor 2>/dev/null)}"
+export SIB_VENDOR
+vendor=$SIB_VENDOR
 if [[ -n $vendor ]]; then
     : "${PLM_ENDPOINT:=$(cmd_config get "vendor.$vendor.endpoint" 2>/dev/null)}"
     : "${PLM_MODEL:=$(cmd_config get "vendor.$vendor.model" 2>/dev/null)}"
