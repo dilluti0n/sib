@@ -111,9 +111,11 @@ assert_eq "ok" \
     "contrib bash tool runs the command"
 
 status=0
-ask_out=$(printf 'use a tool' | MOCK_FUNCTION_CALL_ONCE="$TMPDIR_ROOT/fc-once" sib ask -n 2>/dev/null) ||
+ask_out=$(printf 'use a tool' | MOCK_FUNCTION_CALL_ONCE="$TMPDIR_ROOT/fc-once" sib ask -n -i 4 4>"$TMPDIR_ROOT/ids" 2>/dev/null) ||
     status=$?
 assert_eq "0" "$status" "sib ask runs the tool and asks again"
+assert_eq "$(sib rev-list HEAD~3..HEAD)" "$(<"$TMPDIR_ROOT/ids")" \
+    "sib ask -i reports the call, tool output and final response in order"
 
 assert_contains "$ask_out" "function_call_output: got:{}err" \
     "sib ask shows the tool output"

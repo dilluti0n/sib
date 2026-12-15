@@ -192,4 +192,21 @@ assert_eq "$before" "$(parent_of "$(parent_of "$tip")")" \
 assert_eq $'racing\nmock assistant' "$(sib rev-jsonl "$tip" | tail -n 2 | jq -r .content)" \
     "the chain of a sib ask that lost HEAD keeps the response"
 
+# -K and -i are independent of each other and of streaming on stdout.
+stream=$(printf 'private' | sib ask -K)
+assert_eq 'mock assistant' "$stream" "sib ask -K streams as usual"
+assert_eq "$other" "$(head_hash)" "sib ask -K leaves HEAD alone"
+
+user=$(printf 'question' | sib ask -ci 1)
+assert_eq "$(head_hash)" "$user" "sib ask -ci 1 prints the new HEAD"
+
+stream=$(sib ask -Krp "$other" -i 3 3>"$TMPDIR_ROOT/ids")
+tip=$(<"$TMPDIR_ROOT/ids")
+assert_eq 'mock assistant' "$stream" "sib ask -i 3 keeps streaming on stdout"
+assert_eq "$other" "$(parent_of "$tip")" "sib ask -Krp reports the response on the given parent"
+assert_eq "$user" "$(head_hash)" "sib ask -K with -i leaves HEAD alone"
+
+expect_fail "sib ask -i rejects a non-numeric fd" sib ask -ci file </dev/null
+expect_fail "sib ask -i rejects a closed fd" sib ask -ci 9 9>&- </dev/null
+
 test_done

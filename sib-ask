@@ -14,11 +14,13 @@ die() {
 
 usage() {
     cat <<EOF
-usage: ${NAME} [-nrcjh] [-p <chain-ish>] [-e <endpoint>] [-m <model>]
+usage: ${NAME} [-nKrcjh] [-i <fd>] [-p <chain-ish>] [-e <endpoint>] [-m <model>]
   -e     API <endpoint> (PLM_ENDPOINT)
   -m     Model name (PLM_MODEL)
   -p     Parent <chain-ish> to chain on (default HEAD)
   -n     Start new conversation
+  -K     Keep HEAD unchanged
+  -i     Print each updated chain id to <fd>, one per line
   -r     Do not accept or chain input (use with -p)
   -c     Chain user turn only, no API call done
   -j     Read input as plm jsonl (e.g. function_call_output items)
@@ -33,14 +35,19 @@ PLM_TOOL_CHOICE sets tool_choice.
 EOF
 }
 
-parent=HEAD resend= only_chain= noderef= input_format=text
-while getopts he:m:p:nrcj o; do
+parent=HEAD resend= only_chain= noderef= input_format=text no_update= id_fd=
+while getopts he:m:p:nKrcji: o; do
     case $o in
         h) usage; exit 0 ;;
         e) export PLM_ENDPOINT="$OPTARG" ;;
         m) export PLM_MODEL="$OPTARG" ;;
         p) parent="$OPTARG" ;;
         n) parent= ;;
+        K) no_update=1 ;;
+        i) if [[ ! $OPTARG =~ ^[0-9]+$ ]] || ! { : >&"$OPTARG"; } 2>/dev/null; then
+               die "bad file descriptor: $OPTARG"
+           fi
+           id_fd=$OPTARG ;;
         r) resend=1 ;;
         c) only_chain=1 ;;
         j) input_format=plm ;;
@@ -53,7 +60,9 @@ shift $((OPTIND - 1))
 
 # Where this run found HEAD; empty if unborn. HEAD moves only from
 # where this run left it, so it never overwrites another sib ask.
-head=$(sib rev-parse HEAD 2>/dev/null) || head=
+if [[ -z $no_update ]]; then
+    head=$(sib rev-parse HEAD 2>/dev/null) || head=
+fi
 
 update_head() {
     if [[ -z $head && -n $noderef ]]; then
@@ -73,6 +82,15 @@ move_head() {
         die "HEAD was moved by someone else; this chain is at $2"
     else
         die 'fail to update HEAD'
+    fi
+}
+
+publish() {
+    if [[ -z $no_update ]]; then
+        move_head "$1" "$2"
+    fi
+    if [[ -n $id_fd ]]; then
+        printf '%s\n' "$2" >&"$id_fd"
     fi
 }
 
@@ -96,8 +114,7 @@ fi
 if [[ -z $resend ]]; then
     [[ -t 0 ]] && echo '(stdin, Ctrl+D to send)' >&2
 
-    # rev-parse prints empty means there is no ref pointed to by
-    # $parent. In this case, start a new chain and update HEAD.
+    # An empty $parent starts a new chain.
     parent=$(plm-wrap -f $input_format -t plm |
                  sib chain-jsonl ${parent:+-p "$parent"}) ||
         die 'fail to chain input'
@@ -109,7 +126,7 @@ fi
 reflog=$(sib show "$parent:content" 2>/dev/null | tr -s '[:space:]' ' ' | cut -c1-72) || :
 
 [[ -n $only_chain ]] && {
-    move_head "ask (user): ${reflog:-$parent}" "$parent"
+    publish "ask (user): ${reflog:-$parent}" "$parent"
     exit
 }
 
@@ -129,7 +146,7 @@ while :; do
     new=$(sib chain-jsonl -p "$parent" <<<"$items") || die something wrong
     [[ -n $new ]] || die "sib chain-jsonl -p $parent gives empty output"
 
-    move_head "ask: ${reflog:-$new}" "$new"
+    publish "ask: ${reflog:-$new}" "$new"
 
     [[ $(sib rev-jsonl --max-count=1 "$new" | jq -r '.type // empty') == function_call ]] || break
 
@@ -141,7 +158,7 @@ while :; do
     # Continue from the call, not HEAD: another sib ask may have moved it
     parent=$(sib chain-jsonl -p "$new" <<<"$out") || exit 10
     reflog="tool output of $new"
-    move_head "ask (tool): $new" "$parent"
+    publish "ask (tool): $new" "$parent"
 
     # Show each output squeezed to one line, like plm-send does for
     # calls. Only now: the tool has run, so keep its output even if
