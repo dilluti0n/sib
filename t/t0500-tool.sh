@@ -114,6 +114,12 @@ assert_eq "ok" \
     "$(printf '%s' '{"command":"echo ok","timeout":10}' | "$SOURCE_DIR/contrib/tools/bash")" \
     "contrib bash tool runs a command within its timeout"
 
+status=0
+out=$(printf '%s' '{"command":"echo out; exit 3"}' | "$SOURCE_DIR/contrib/tools/bash") || status=$?
+assert_eq "3" "$status" "contrib bash tool keeps the exit status"
+assert_eq $'out\n\n[command exited with code 3]' "$out" \
+    "contrib bash tool reports a non-zero exit status"
+
 expect_fail "contrib bash tool rejects a non-numeric timeout" \
     sh -c "printf '%s' '{\"command\":\"true\",\"timeout\":\"5\"}' | '$SOURCE_DIR/contrib/tools/bash'"
 

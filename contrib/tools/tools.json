@@ -12,7 +12,7 @@
         },
         "timeout": {
           "type": "number",
-          "description": "Kill the command after this many seconds. No limit if omitted."
+          "description": "Run the command as `timeout -k 5 <timeout> bash -c <command>`. No limit if omitted."
         }
       },
       "required": [
