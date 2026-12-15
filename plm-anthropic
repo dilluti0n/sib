@@ -132,8 +132,6 @@ if [[ -n ${PLM_HEADER_CMD:-} ]]; then
         echo "header command failed: $PLM_HEADER_CMD" >&2
         exit 1
     }
-elif [[ -n ${PLM_API_KEY:-} ]]; then
-    auth="x-api-key: $PLM_API_KEY"
 fi
 
 tmp=$(mktemp -d)

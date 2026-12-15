@@ -9,7 +9,7 @@ set -o pipefail
 # one line per function call
 fc_line='"function_call: \(.name)(\(.arguments))"'
 
-# PLM_HEADER_CMD prints the auth headers, in place of PLM_API_KEY.
+# PLM_HEADER_CMD prints the auth headers; without it, none are sent.
 # Run it before curl so a failure stops the request. A pipeline like
 # `pass ... | sed ...' succeeds with no output when pass fails.
 if [[ -n ${PLM_HEADER_CMD:-} ]]; then
@@ -17,8 +17,6 @@ if [[ -n ${PLM_HEADER_CMD:-} ]]; then
         echo "header command failed: $PLM_HEADER_CMD" >&2
         exit 1
     }
-elif [[ -n ${PLM_API_KEY:-} ]]; then
-    auth="Authorization: Bearer $PLM_API_KEY"
 fi
 
 # Read headers from a file so the key does not show up in argv (ps, /proc)

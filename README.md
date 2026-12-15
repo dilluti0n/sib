@@ -7,7 +7,8 @@ like any git ref.
     git clone https://git.dilluti0n.com/sib.git && cd sib
     make PREFIX="$HOME/.local" install   # or: sudo make install
     sib init
-    export PLM_API_KEY='sk-xxxxxx'
+    sib config set vendor.openai.headerCmd \
+        'printf "Authorization: Bearer %s\n" "$OPENAI_API_KEY"'
 
 Requires bash >= 3.2, git >= 2.33, [jq](https://jqlang.org/) >= 1.6,
 curl, awk and coreutils.

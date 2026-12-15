@@ -124,19 +124,17 @@ curl_log() {
     cat "$TMPDIR_ROOT/curl.log"
 }
 
-log=$(PLM_API_KEY=sk-secret curl_log)
-assert_contains "$log" 'header: Authorization: Bearer sk-secret' \
-    "PLM_API_KEY is sent as a bearer token"
+log=$(PLM_HEADER_CMD='printf "X-Api-Key: sk-secret\nX-Beta: b\n"' curl_log)
+assert_contains "$log" $'header: X-Api-Key: sk-secret\nheader: X-Beta: b' \
+    "PLM_HEADER_CMD prints the auth headers"
 [[ $(grep '^argv:' <<<"$log") != *sk-secret* ]] ||
     fail "the API key is not in the curl argv"
 pass "the API key is not in the curl argv"
 
-log=$(PLM_API_KEY=sk-secret PLM_HEADER_CMD='printf "X-Api-Key: k\nX-Beta: b\n"' curl_log)
-assert_contains "$log" $'header: X-Api-Key: k\nheader: X-Beta: b' \
-    "PLM_HEADER_CMD prints the auth headers"
-[[ $log != *sk-secret* ]] ||
-    fail "PLM_HEADER_CMD replaces PLM_API_KEY"
-pass "PLM_HEADER_CMD replaces PLM_API_KEY"
+log=$(curl_log)
+[[ $log != *'header: '*'header: '* ]] ||
+    fail "no auth header is sent without a header command"
+pass "no auth header is sent without a header command"
 
 rm -f "$TMPDIR_ROOT/curl.log"
 ! PLM_HEADER_CMD=false FAKE_CURL_LOG="$TMPDIR_ROOT/curl.log" \

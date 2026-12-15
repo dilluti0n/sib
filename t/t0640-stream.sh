@@ -12,7 +12,7 @@ command -v python3 >/dev/null && command -v curl >/dev/null || {
 
 sib init >/dev/null 2>&1
 cp "$SOURCE_DIR/plm-anthropic" "$SOURCE_DIR/plm-send" "$SOURCE_DIR/plm-wrap" "$RUNTIME/"
-export PLM_API_KEY=fake PLM_MODEL=m PLM_TOOLS="$SOURCE_DIR/contrib/tools/tools.json"
+export PLM_HEADER_CMD="echo x-api-key: fake" PLM_MODEL=m PLM_TOOLS="$SOURCE_DIR/contrib/tools/tools.json"
 GATE=$TMPDIR_ROOT/gate
 
 # Each path is a scenario. Gated ones send a first delta and hold the

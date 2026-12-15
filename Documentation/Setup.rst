@@ -92,8 +92,7 @@ Keep authentication specific to the vendor when switching between APIs::
 the saved configuration. To switch persistently, run
 ``sib config set sib.vendor anthropic``.
 
-Without a header command, ``sib plm anthropic`` sends ``PLM_API_KEY`` as
-``x-api-key``. ``PLM_MAX_TOKENS`` defaults to 4096. Set ``PLM_USE_STREAM=false``
+``PLM_MAX_TOKENS`` defaults to 4096. Set ``PLM_USE_STREAM=false``
 for JSON instead of streaming, or ``PLM_THINKING='{"type":"adaptive"}'``
 for models supporting adaptive thinking. Truncated responses fail rather
 than running a partial tool call. Use ``sib config set sib.vendor openai``
@@ -102,14 +101,16 @@ to switch back.
 Auth
 ----
 
-Export the API key (add it to ``~/.bashrc`` to make it persist)::
+Each vendor prints its auth headers with a ``headerCmd``, run on each
+request::
 
-    export PLM_API_KEY='sk-xxxxxx'
-
-Or let the vendor print its auth headers, run on each request::
-
+    sib config set vendor.openai.headerCmd \
+        'printf "Authorization: Bearer %s\n" "$OPENAI_API_KEY"'
     sib config set vendor.cyberdyne.headerCmd \
         'printf "Authorization: Bearer %s\n" "$(pass show cyberdyne)"'
+
+Without one, no auth is sent. ``PLM_HEADER_CMD`` overrides the
+selected vendor's command.
 
 Ask
 ---
