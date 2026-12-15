@@ -25,8 +25,8 @@ TMPDIR_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/sib-test.XXXXXX")
 RUNTIME="$TMPDIR_ROOT/runtime"
 export SIB_DIR="$TMPDIR_ROOT/store"
 
-# Don't inherit the caller's plm configuration
-unset $(compgen -v PLM_ || true)
+# Don't inherit the caller's backend or plm configuration
+unset SIB_API_CMD $(compgen -v PLM_ || true)
 
 tests=0
 
@@ -103,6 +103,20 @@ assert_contains() {
 
     [[ $haystack == *"$needle"* ]] || {
         printf '\nExpected output to contain:\n%s\n\nActual:\n%s\n' \
+            "$needle" "$haystack" >&2
+        fail "$description"
+    }
+
+    pass "$description"
+}
+
+assert_not_contains() {
+    local haystack=$1
+    local needle=$2
+    local description=${3:-output does not contain unexpected text}
+
+    [[ $haystack != *"$needle"* ]] || {
+        printf '\nExpected output not to contain:\n%s\n\nActual:\n%s\n' \
             "$needle" "$haystack" >&2
         fail "$description"
     }

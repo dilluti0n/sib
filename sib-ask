@@ -131,29 +131,25 @@ reflog=$(sib show "$parent:content" 2>/dev/null | tr -s '[:space:]' ' ' | cut -c
 }
 
 while :; do
+    # Never send a partial conversation if reading the chain fails.
+    history=$(sib rev-jsonl "$parent") || die 'fail to read chain'
     {
-        # Build the request first, so nothing is sent when it fails
-        req=$(sib rev-jsonl "$parent" | plm-wrap -f plm -t request) ||
-            die 'fail to build request'
-        res=$(plm-send <<<"$req") || die 'fail to receive API call'
-
-        [[ -n $res ]] || die 'fail to receive API call'
-
-        [[ -z "${SIB_DEBUG:-}" ]] || echo "sib-ask: res: $res" >&2
+        items=$(sh -c "$SIB_API_CMD" <<<"$history") || die 'API backend failed'
     } 3>&1
-
-    items=$(plm-wrap -f response -t plm <<<"$res") || die 'fail to read response'
     new=$(sib chain-jsonl -p "$parent" <<<"$items") || die something wrong
     [[ -n $new ]] || die "sib chain-jsonl -p $parent gives empty output"
 
     publish "ask: ${reflog:-$new}" "$new"
 
-    [[ $(sib rev-jsonl --max-count=1 "$new" | jq -r '.type // empty') == function_call ]] || break
+    calls=$(jq -c 'select(.type == "function_call")' <<<"$items")
+    [[ -n $calls ]] || break
+    jq -es 'all(.[]; (.status // "completed") == "completed")' <<<"$calls" >/dev/null ||
+        die 'incomplete function call'
 
     # The model is waiting for tool output. Run the calls of this
     # response only, not old ones left in a (possibly fetched) chain,
     # and ask again; if they cannot run, leave HEAD on the call.
-    out=$(jq -c 'select(.type == "function_call")' <<<"$items" | sib tool run) || exit 10
+    out=$(sib tool run <<<"$calls") || exit 10
 
     # Continue from the call, not HEAD: another sib ask may have moved it
     parent=$(sib chain-jsonl -p "$new" <<<"$out") || exit 10

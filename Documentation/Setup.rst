@@ -41,6 +41,7 @@ Check the defaults::
     Vendor:   openai
     Endpoint: https://api.openai.com/v1/responses
     Model:    gpt-6-luna
+    API cmd:  sib plm openai
 
     HEAD: (unborn)
 
@@ -54,6 +55,49 @@ switch to it::
     sib config set vendor.cyberdyne.endpoint https://api.cyberdyne.com/v1/responses
     sib config set vendor.cyberdyne.model skynet-101-arnold
     sib config set sib.vendor cyberdyne
+
+API backend
+-----------
+
+``sib ask`` runs a shell command for each model response. The default
+uses the OpenAI Responses API. To set the command for a vendor::
+
+    sib config set vendor.openai.apiCmd 'sib plm openai'
+
+``SIB_API_CMD`` overrides the selected vendor's command. The backend
+reads the conversation as KeyFormat JSONL on stdin and writes only the
+new traces as KeyFormat JSONL on stdout.  Use fd 3 for live display
+and stderr for diagnostics. A nonzero exit status discards the
+backend's output.
+
+To invoke the OpenAI backend without running tools or moving HEAD::
+
+    sib rev-jsonl HEAD | sib plm openai 3>/dev/tty
+
+Anthropic Messages
+------------------
+
+Export ``ANTHROPIC_API_KEY`` and choose a model available to your account.
+Keep authentication specific to the vendor when switching between APIs::
+
+    sib config set vendor.anthropic.endpoint https://api.anthropic.com/v1/messages
+    sib config set vendor.anthropic.model claude-sonnet-4-6
+    sib config set vendor.anthropic.headerCmd \
+        'printf "x-api-key: %s\n" "${ANTHROPIC_API_KEY:?}"'
+    sib config set vendor.anthropic.apiCmd 'sib plm anthropic'
+    SIB_VENDOR=anthropic sib status
+    SIB_VENDOR=anthropic sib ask -nK
+
+``SIB_VENDOR`` overrides ``sib.vendor`` for one command without changing
+the saved configuration. To switch persistently, run
+``sib config set sib.vendor anthropic``.
+
+Without a header command, ``sib plm anthropic`` sends ``PLM_API_KEY`` as
+``x-api-key``. ``PLM_MAX_TOKENS`` defaults to 4096. Set ``PLM_USE_STREAM=false``
+for JSON instead of streaming, or ``PLM_THINKING='{"type":"adaptive"}'``
+for models supporting adaptive thinking. Truncated responses fail rather
+than running a partial tool call. Use ``sib config set sib.vendor openai``
+to switch back.
 
 Auth
 ----

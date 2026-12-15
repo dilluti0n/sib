@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# Copyright 2026 Hee-Suk Kim <hskim@dilluti0n.com>
+# SPDX-License-Identifier: GPL-3.0-only
+
+set -euo pipefail
+{ : >&3; } 2>/dev/null || exec 3>&2
+
+# Do not send credentials to the dispatcher's OpenAI fallback.
+: "${PLM_ENDPOINT:?set the Anthropic Messages endpoint}"
+: "${PLM_MODEL:?set the Anthropic model}"
+if [[ $PLM_ENDPOINT == https://api.openai.com/* ]]; then
+    echo 'set the Anthropic Messages endpoint before using sib plm anthropic' >&2
+    exit 1
+fi
+
+request() {
+    local tools=null
+    if [[ -n ${PLM_TOOLS:-} ]]; then
+        tools=$(jq -ce 'if type == "array" then map(
+            if .type != "function" then error("unsupported tool type")
+            else {name, description, input_schema:.parameters} | del(.[] | nulls) end)
+            else error("tools must be an array") end' -- "$PLM_TOOLS") || return 1
+    fi
+    jq -sc --arg model "$PLM_MODEL" --argjson tools "$tools" \
+        --argjson max "${PLM_MAX_TOKENS:-4096}" --argjson stream "${PLM_USE_STREAM:-true}" \
+        --argjson thinking "${PLM_THINKING:-null}" \
+        --arg choice "${PLM_TOOL_CHOICE:-}" --arg temp "${PLM_TEMP:-}" --arg top "${PLM_TOP_P:-}" '
+        def block:
+            if (.type // "message") == "message" then
+                {role, block:{type:"text", text:.content}}
+            elif .type == "function_call" then
+                {role:"assistant", block:{type:"tool_use", id:.call_id, name,
+                    input:(.content | fromjson)}}
+            elif .type == "function_call_output" then
+                {role:"user", block:{type:"tool_result", tool_use_id:.call_id, content}}
+            elif .type == "reasoning" then
+                if .["anthropic:signature"] then
+                    {role:"assistant", block:{type:"thinking", thinking:.summary,
+                        signature:.["anthropic:signature"]}}
+                elif .["anthropic:data"] then
+                    {role:"assistant", block:{type:"redacted_thinking", data:.["anthropic:data"]}}
+                else empty end
+            else error("unsupported trace: \(.type)") end;
+        def choice:
+            if $choice == "required" then {type:"any"}
+            elif $choice == "auto" or $choice == "none" then {type:$choice}
+            else $choice | fromjson | if .type == "function" then {type:"tool", name} else . end end;
+        reduce (.[] | block) as $b (
+            {model:$model, max_tokens:$max, stream:$stream, messages:[]};
+            if $b.role == "system" or $b.role == "developer" then
+                if .messages != [] then error("system instructions must precede messages")
+                else .system += [$b.block] end
+            elif $b.role != "user" and $b.role != "assistant" then error("unsupported role")
+            elif .messages[-1].role == $b.role then .messages[-1].content += [$b.block]
+            else .messages += [{role:$b.role, content:[$b.block]}] end)
+        | if $thinking != null then .thinking = $thinking else . end
+        | if $tools != null then .tools = $tools else . end
+        | if $choice != "" then .tool_choice = choice else . end
+        | if $temp != "" then .temperature = ($temp | tonumber) else . end
+        | if $top != "" then .top_p = ($top | tonumber) else . end'
+}
+
+# message_stop carries no response. Reassemble the blocks by index, parsing
+# each tool input only after all partial JSON fragments have arrived.
+assemble() {
+    jq -Rnc '
+        reduce (inputs | select(startswith("data:")) | .[5:] | fromjson) as $e
+            ({blocks:[]};
+            if $e.type == "error" then error($e.error.message)
+            elif $e.type == "message_start" then .model = $e.message.model
+            elif $e.type == "content_block_start" then .blocks[$e.index] = $e.content_block
+            elif $e.type == "content_block_delta" then
+                $e.delta as $d | .blocks[$e.index] |= (
+                    if $d.type == "text_delta" then .text += $d.text
+                    elif $d.type == "thinking_delta" then .thinking += $d.thinking
+                    elif $d.type == "signature_delta" then .signature += $d.signature
+                    elif $d.type == "input_json_delta" then .partial += $d.partial_json
+                    else . end)
+            elif $e.type == "content_block_stop" then
+                .blocks[$e.index] |= (if (.partial // "") != "" then .input = (.partial | fromjson) else . end)
+                | .content += [.blocks[$e.index]] | .blocks[$e.index] = null
+            elif $e.type == "message_delta" then .stop_reason = $e.delta.stop_reason
+            elif $e.type == "message_stop" then .done = true
+            else . end)
+        | if .done and .model and .stop_reason and all(.blocks[]; . == null)
+          then . else error("incomplete Anthropic stream") end'
+}
+
+response() {
+    jq -ce '
+        .model as $model | .stop_reason as $stop
+        | if .error then error(.error.message)
+          elif $model == null or $stop == null then error("missing model or stop reason")
+          elif $stop == "max_tokens" or $stop == "model_context_window_exceeded" then
+              error("incomplete response: \($stop)")
+          elif (.content | any(.type == "tool_use")) != ($stop == "tool_use") then
+              error("inconsistent tool_use response") else . end
+        | .content[]
+        | (if .type == "text" then {type:"message",role:"assistant",content:.text}
+           elif .type == "tool_use" then
+               if (.input | type) != "object" then error("invalid tool input")
+               else {type:"function_call", call_id:.id, name, content:(.input | tojson)} end
+           elif .type == "thinking" then
+               {type:"reasoning",summary:.thinking,"anthropic:signature":.signature}
+           elif .type == "redacted_thinking" then
+               {type:"reasoning","anthropic:data":.data}
+           else error("unsupported content block: \(.type)") end)
+        + {"sib:model":$model}'
+}
+
+# Display is best effort. Keep receiving even if the display pipe closes.
+display() {
+    jq -Rrj --unbuffered 'select(startswith("data:")) | .[5:] | fromjson? |
+        if .type == "content_block_delta" then
+            .delta | .text // .thinking // .partial_json // empty
+        elif .type == "content_block_start" and .content_block.type == "tool_use" then
+            "function_call: \(.content_block.name) "
+        elif .type == "content_block_stop" then "\n" else empty end' >&3 || cat >/dev/null
+}
+
+req=$(request)
+
+# Run the header command before curl so a failure stops the request.
+# A pipeline like `pass ... | sed ...' succeeds with no output when
+# pass fails.
+auth=
+if [[ -n ${PLM_HEADER_CMD:-} ]]; then
+    auth=$(sh -c "$PLM_HEADER_CMD") && [[ -n $auth ]] || {
+        echo "header command failed: $PLM_HEADER_CMD" >&2
+        exit 1
+    }
+elif [[ -n ${PLM_API_KEY:-} ]]; then
+    auth="x-api-key: $PLM_API_KEY"
+fi
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+{
+    echo 'Content-Type: application/json'
+    echo 'anthropic-version: 2023-06-01'
+    [[ -z $auth ]] || printf '%s\n' "$auth"
+} >"$tmp/headers"
+
+curl -sS -N --fail-with-body -D "$tmp/http" -H @"$tmp/headers" \
+    --data-binary @- "$PLM_ENDPOINT" <<<"$req" | tee "$tmp/body" | display || {
+    jq -r '.error.message // empty' "$tmp/body" >&2 || :
+    exit 1
+}
+if grep -qi '^content-type: *text/event-stream' "$tmp/http"; then
+    items=$(assemble <"$tmp/body" | response)
+    printf '%s\n' "$items"
+else
+    items=$(response <"$tmp/body")
+    printf '%s\n' "$items"
+    jq -r 'if .type == "function_call" then "function_call: \(.name)(\(.content))"
+           else .content // .summary // empty end' <<<"$items" >&3 || :
+fi

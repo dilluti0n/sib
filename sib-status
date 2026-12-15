@@ -8,12 +8,13 @@ ancestor_refs=()
 head_ref=$(sib git symbolic-ref -q HEAD 2>/dev/null || :)
 head_hash=$(sib git rev-parse -q --verify HEAD 2>/dev/null || :)
 
-vendor=$(sib config get sib.vendor)
+vendor=$SIB_VENDOR
 
 printf 'Sib:      %s\n' "$SIB_DIR"
 [[ -z $vendor ]] || printf 'Vendor:   %s\n' "$vendor"
 printf 'Endpoint: %s\n' "$PLM_ENDPOINT"
 printf 'Model:    %s\n' "$PLM_MODEL"
+printf 'API cmd:  %s\n' "$SIB_API_CMD"
 [[ -z ${PLM_TOOLS:-} ]] || printf 'Tools:    %s\n' "$PLM_TOOLS"
 
 printf '\n'

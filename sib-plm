@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Copyright 2026 Hee-Suk Kim <hskim@dilluti0n.com>
+# SPDX-License-Identifier: GPL-3.0-only
+
+set -euo pipefail
+
+# Read a conversation as KeyFormat JSONL and write only the new traces.
+# plm-send displays the response on fd 3 (stderr if not open).
+openai() {
+    local req res
+
+    # Do not send a partial request if conversion fails.
+    req=$(plm-wrap -f plm -t request)
+    res=$(plm-send <<<"$req")
+    if [[ -z $res ]]; then
+        echo 'sib plm openai: empty response' >&2
+        exit 1
+    fi
+    [[ -z ${SIB_DEBUG:-} ]] || echo "sib plm openai: res: $res" >&2
+    plm-wrap -f response -t plm <<<"$res"
+}
+
+usage() {
+    echo 'usage: sib plm <openai|anthropic>'
+}
+
+if [[ $# != 1 ]]; then
+    usage >&2
+    exit 1
+fi
+case $1 in
+    openai) openai ;;
+    anthropic) exec plm-anthropic ;;
+    -h|--help) usage ;;
+    *) usage >&2; exit 1 ;;
+esac
