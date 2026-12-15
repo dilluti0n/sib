@@ -72,8 +72,15 @@ function* toTraces(entries: SessionEntry[]) {
 		} else if (m.role === "assistant" && m.stopReason !== "error") {
 			const pi = { "pi:model": m.model };
 			for (const c of m.content) {
-				if (c.type === "thinking" && !c.redacted)
-					yield { type: "reasoning", summary: c.thinking, ...encrypted(c.thinkingSignature), ...pi };
+				if (c.type === "thinking") {
+					const signature = c.thinkingSignature;
+					if (m.api === "anthropic-messages" && signature) {
+						if (c.redacted) yield { type: "reasoning", "anthropic:data": signature, ...pi };
+						else yield { type: "reasoning", summary: c.thinking, "anthropic:signature": signature, ...pi };
+					} else if (!c.redacted) {
+						yield { type: "reasoning", summary: c.thinking, ...encrypted(signature), ...pi };
+					}
+				}
 				if (c.type === "text")
 					yield { type: "message", role: m.role, content: c.text, ...pi };
 				if (c.type === "toolCall")
@@ -102,7 +109,12 @@ function encrypted(signature?: string): Trace {
 }
 
 function toThinking(t: Trace, api: string): ThinkingContent {
-	const thinking = t.summary ?? "", value = t.encrypted_content;
+	const thinking = t.summary ?? "";
+	if (t["anthropic:data"]) return { type: "thinking", thinking: "[Reasoning redacted]",
+		thinkingSignature: t["anthropic:data"], redacted: true };
+	if (t["anthropic:signature"]) return { type: "thinking", thinking, thinkingSignature: t["anthropic:signature"] };
+	// Older Pi chains also stored Anthropic signatures here.
+	const value = t.encrypted_content;
 	if (!value) return { type: "thinking", thinking };
 	return { type: "thinking", thinking, thinkingSignature: api !== "openai-responses" ? value : JSON.stringify({
 		type: "reasoning", summary: thinking ? [{ type: "summary_text", text: thinking }] : [],

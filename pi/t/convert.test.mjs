@@ -37,12 +37,12 @@ assistant([{ type: "thinking", thinking: "g", thinkingSignature: "GSIG" }, { typ
 await turn();
 const tip = head();
 
-// Opaque reasoning of any provider goes to encrypted_content, as sib ask
-// keeps it; the only Pi field is the model.
+// Keep Anthropic replay data separate from OpenAI encrypted reasoning.
 const reasoning = traces(tip).filter(t => t.type === "reasoning");
 assert.deepEqual(reasoning, [
 	{ type: "reasoning", summary: "plan", encrypted_content: "ENC", "pi:model": "gpt" },
-	{ type: "reasoning", summary: "hmm", encrypted_content: "SIG", "pi:model": "claude" },
+	{ type: "reasoning", summary: "hmm", "anthropic:signature": "SIG", "pi:model": "claude" },
+	{ type: "reasoning", "anthropic:data": "DATA", "pi:model": "claude" },
 	{ type: "reasoning", summary: "g", encrypted_content: "GSIG", "pi:model": "gemini" },
 ]);
 const call = traces(tip).find(t => t.type === "function_call");
@@ -62,7 +62,9 @@ assert.deepEqual(JSON.parse(loaded[1].content[0].thinkingSignature),
 assert.equal(loaded[3].toolName, "read");
 assert.equal(loaded[3].isError, true);
 assert.equal(loaded[6].content[0].thinkingSignature, "SIG");
-assert.equal(loaded[6].content.length, 2);
+assert.deepEqual(loaded[6].content[1],
+	{ type: "thinking", thinking: "[Reasoning redacted]", thinkingSignature: "DATA", redacted: true });
+assert.equal(loaded[6].content.length, 3);
 assert.equal(loaded[8].content[0].thinkingSignature, "GSIG");
 
 // Round trip: serialized again from the root, the loaded branch gives the same commits.
@@ -91,6 +93,14 @@ assert.deepEqual([a.api, a.provider, a.model], ["xapi", "x", "m"]);
 // A chain without pi: fields stays foreign.
 await checkout("demo");
 assert.deepEqual(messages().filter(m => m.role === "assistant").map(m => m.provider), ["sib", "sib"]);
+
+// Legacy Pi signatures and new sib ask blocks both survive checkout.
+await checkout(chain([
+	{ type: "reasoning", "pi:model": "claude", summary: "old", encrypted_content: "OLD" },
+	{ type: "reasoning", "sib:model": "claude", summary: "", "anthropic:signature": "SIG" },
+	{ type: "reasoning", "sib:model": "claude", "anthropic:data": "DATA" },
+]));
+assert.deepEqual(messages().flatMap(m => m.content.map(c => c.thinkingSignature)), ["OLD", "SIG", "DATA"]);
 
 // Roles Pi knows go in as is; anything else becomes assistant text.
 await checkout(chain([
