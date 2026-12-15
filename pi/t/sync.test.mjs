@@ -1,5 +1,21 @@
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { assert, assistant, checkout, compact, demo, head, quit, sessionManager, session, sib, start, statuses, turn, user, writes } from "./harness.mjs";
+import {
+	assert,
+	assistant,
+	checkout,
+	compact,
+	demo,
+	head,
+	quit,
+	session,
+	sessionManager,
+	sib,
+	start,
+	statuses,
+	turn,
+	user,
+	writes,
+} from "./harness.mjs";
 
 start();
 
@@ -8,7 +24,10 @@ const q1 = user("q1");
 assistant("a1");
 await turn();
 const h1 = head();
-assert.deepEqual(statuses.slice(-2), [["sib", "syncing..."], ["sib", `* ${h1.slice(0, 7)}`]]);
+assert.deepEqual(statuses.slice(-2), [
+	["sib", "syncing..."],
+	["sib", `* ${h1.slice(0, 7)}`],
+]);
 assert.equal(session().anchors.get(q1), sib("rev-parse", h1 + "^"));
 user("q2");
 assistant("a2");
@@ -25,7 +44,8 @@ assert(session().tips.has(h2) && session().tips.has(head()) && !session().tips.h
 
 // Like sib ask, a failed run keeps the prompt but not the error. Pi resends
 // the prompt on a new branch, which lands on the same commit.
-const before = head(), fork = sessionManager().getLeafId();
+const before = head(),
+	fork = sessionManager().getLeafId();
 user("q3");
 assistant([], { stopReason: "error" });
 await turn();
@@ -48,7 +68,9 @@ await turn();
 assert.equal(writes.length, m);
 
 // Branching inside a loaded chain continues from its original commit.
-const second = sessionManager().getBranch().filter(e => e.type === "message")[1].id;
+const second = sessionManager()
+	.getBranch()
+	.filter((e) => e.type === "message")[1].id;
 sessionManager().branch(second);
 user("fork");
 assistant("f");
@@ -101,10 +123,15 @@ assert.equal(session().anchors.get(compaction), head());
 assert.equal(sib("rev-list", head()).split("\n").length, 3);
 user("c3");
 await turn();
-const compacted = sib("rev-jsonl", head()).split("\n").map(line => JSON.parse(line));
+const compacted = sib("rev-jsonl", head())
+	.split("\n")
+	.map((line) => JSON.parse(line));
 assert.equal(compacted.length, 4);
 assert.match(compacted[0].content, /<summary>\nSUMMARY\n<\/summary>/);
-assert.deepEqual(compacted.slice(1).map(t => t.content), ["c2", "d2", "c3"]);
+assert.deepEqual(
+	compacted.slice(1).map((t) => t.content),
+	["c2", "d2", "c3"],
+);
 assert.equal(session().anchors.get(compaction), sib("rev-parse", head() + "^"));
 assert(session().tips.has(original) && session().tips.has(head()));
 // Before the compaction, Pi's branch still continues the original.

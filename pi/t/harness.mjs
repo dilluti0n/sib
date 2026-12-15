@@ -2,9 +2,9 @@
 import assert from "node:assert/strict";
 import cp from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
-import { SessionManager, initTheme } from "@earendil-works/pi-coding-agent";
-import { KeybindingsManager } from "./node_modules/@earendil-works/pi-coding-agent/dist/core/keybindings.js";
+import { initTheme, SessionManager } from "@earendil-works/pi-coding-agent";
 import { setKeybindings } from "@earendil-works/pi-tui";
+import { KeybindingsManager } from "./node_modules/@earendil-works/pi-coding-agent/dist/core/keybindings.js";
 import install from "./sib.ts";
 
 export { assert };
@@ -16,10 +16,16 @@ initTheme("dark", false);
 export const keys = KeybindingsManager.create(dir);
 setKeybindings(keys);
 
-export const sib = (...args) => cp.execFileSync("sib", args, { encoding: "utf8", stdio: ["pipe", "pipe", "ignore"] }).trim();
-export const chain = traces =>
-	cp.execFileSync("sib", ["chain-jsonl"], { input: traces.map(t => JSON.stringify(t)).join("\n") + "\n", encoding: "utf8" }).trim();
-export const strip = s => s.replace(/\x1b\[[0-9;]*m/g, "");
+export const sib = (...args) =>
+	cp.execFileSync("sib", args, { encoding: "utf8", stdio: ["pipe", "pipe", "ignore"] }).trim();
+export const chain = (traces) =>
+	cp
+		.execFileSync("sib", ["chain-jsonl"], {
+			input: traces.map((t) => JSON.stringify(t)).join("\n") + "\n",
+			encoding: "utf8",
+		})
+		.trim();
+export const strip = (s) => s.replace(/\x1b\[[0-9;]*m/g, "");
 
 sib("init");
 // A chain written by sib ask: no pi: fields.
@@ -32,7 +38,8 @@ export const demo = chain([
 sib("save", "demo", demo);
 
 // Every chain-jsonl and log the extension runs.
-export const writes = [], logs = [];
+export const writes = [],
+	logs = [];
 const spawn = cp.spawn;
 cp.spawn = (cmd, args, opts) => {
 	if (args[0] === "chain-jsonl") writes.push(args);
@@ -43,9 +50,15 @@ syncBuiltinESMExports();
 
 export const session = () => globalThis[Symbol.for("sib.pi.session")];
 
-const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
-	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
-const plain = { fg: (_, s) => s, bg: (_, s) => s, bold: s => s };
+const usage = {
+	input: 0,
+	output: 0,
+	cacheRead: 0,
+	cacheWrite: 0,
+	totalTokens: 0,
+	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+};
+const plain = { fg: (_, s) => s, bg: (_, s) => s, bold: (s) => s };
 
 export const models = [{ provider: "x", id: "m", api: "xapi" }];
 export const modelsSet = [];
@@ -59,23 +72,37 @@ export const create = () => SessionManager.create(dir, dir);
 export const ctx = {
 	mode: "tui",
 	hasUI: true,
-	get sessionManager() { return sm; },
+	get sessionManager() {
+		return sm;
+	},
 	waitForIdle: async () => {},
 	modelRegistry: {
-		find: (provider, id) => models.find(m => m.provider === provider && m.id === id),
+		find: (provider, id) => models.find((m) => m.provider === provider && m.id === id),
 		getAvailable: () => models,
 		getAll: () => models,
 	},
 	ui: {
-		notify: (msg, kind) => { if (kind === "error") errors.push(msg); },
+		notify: (msg, kind) => {
+			if (kind === "error") errors.push(msg);
+		},
 		setStatus: (key, text) => statuses.push([key, text]),
 		input: async () => "saved",
-		setEditorText(text) { this.editorText = text; },
-		async editor(_, prefill) { return this.edited ?? prefill; },
+		setEditorText(text) {
+			this.editorText = text;
+		},
+		async editor(_, prefill) {
+			return this.edited ?? prefill;
+		},
 		expanded: true,
-		getToolsExpanded() { return this.expanded; },
-		setToolsExpanded(v) { this.expanded = v; },
-		custom: async () => { throw new Error("no view expected"); },
+		getToolsExpanded() {
+			return this.expanded;
+		},
+		setToolsExpanded(v) {
+			this.expanded = v;
+		},
+		custom: async () => {
+			throw new Error("no view expected");
+		},
 	},
 	async newSession(o) {
 		await ev.session_shutdown({ reason: "new" }, ctx);
@@ -90,9 +117,12 @@ export function start(manager = create()) {
 	sm = manager;
 	ev = {};
 	install({
-		on: (name, f) => ev[name] = f,
-		registerCommand: (name, c) => ev[name] = c.handler,
-		setModel: async m => { modelsSet.push(m.id); return true; },
+		on: (name, f) => (ev[name] = f),
+		registerCommand: (name, c) => (ev[name] = c.handler),
+		setModel: async (m) => {
+			modelsSet.push(m.id);
+			return true;
+		},
 	});
 	return sm;
 }
@@ -111,23 +141,50 @@ export async function compact(summary, firstKept) {
 
 export function head() {
 	const { anchors } = session();
-	const e = sm.getBranch().findLast(e => anchors.has(e.id));
+	const e = sm.getBranch().findLast((e) => anchors.has(e.id));
 	return e && anchors.get(e.id);
 }
 
-export const user = content => sm.appendMessage({ role: "user", content, timestamp: 1 });
-export const assistant = (content, { provider = "x", model = "m", api = "xapi", stopReason = "stop" } = {}) =>
-	sm.appendMessage({ role: "assistant", content: typeof content === "string" ? [{ type: "text", text: content }] : content,
-		api, provider, model, timestamp: 1, stopReason, usage });
+export const user = (content) => sm.appendMessage({ role: "user", content, timestamp: 1 });
+export const assistant = (
+	content,
+	{ provider = "x", model = "m", api = "xapi", stopReason = "stop" } = {},
+) =>
+	sm.appendMessage({
+		role: "assistant",
+		content: typeof content === "string" ? [{ type: "text", text: content }] : content,
+		api,
+		provider,
+		model,
+		timestamp: 1,
+		stopReason,
+		usage,
+	});
 export const toolResult = (toolCallId, toolName, text, isError = false) =>
-	sm.appendMessage({ role: "toolResult", toolCallId, toolName, content: [{ type: "text", text }], isError, timestamp: 1 });
+	sm.appendMessage({
+		role: "toolResult",
+		toolCallId,
+		toolName,
+		content: [{ type: "text", text }],
+		isError,
+		timestamp: 1,
+	});
 
 // Open /sib, press keys, and return every frame and the pick.
-export async function browse(args = "", pressed = [], { theme = plain, rows = 40, expectError = false } = {}) {
+export async function browse(
+	args = "",
+	pressed = [],
+	{ theme = plain, rows = 40, expectError = false } = {},
+) {
 	const frames = [];
 	let pick;
-	ctx.ui.custom = async factory => {
-		const view = factory({ terminal: { rows }, requestRender() {} }, theme, keys, x => pick = x);
+	ctx.ui.custom = async (factory) => {
+		const view = factory(
+			{ terminal: { rows }, requestRender() {} },
+			theme,
+			keys,
+			(x) => (pick = x),
+		);
 		frames.push(view.render(120));
 		for (const k of pressed) {
 			view.handleInput(k);
@@ -138,8 +195,8 @@ export async function browse(args = "", pressed = [], { theme = plain, rows = 40
 	const n = errors.length;
 	await ev.sib(args, ctx);
 	if (errors.length > n && !expectError) throw new Error(errors.at(-1));
-	return { frames: frames.map(f => f.map(strip)), raw: frames, pick };
+	return { frames: frames.map((f) => f.map(strip)), raw: frames, pick };
 }
 
 // Press Enter on the initially selected node of a range.
-export const checkout = rev => browse(rev, ["\r"]);
+export const checkout = (rev) => browse(rev, ["\r"]);
