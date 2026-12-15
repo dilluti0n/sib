@@ -1,4 +1,4 @@
-import { assert, assistant, browse, chain, checkout, ctx, errors, head, strip, sessionManager, session, sib, start, toolResult, turn, user } from "./harness.mjs";
+import { assert, assistant, browse, chain, checkout, ctx, errors, head, logs, strip, sessionManager, session, sib, start, toolResult, turn, user } from "./harness.mjs";
 import { theme } from "./node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 
 const [UP, TAB, ENTER, ESC, BS] = ["\x1b[A", "\t", "\r", "\x1b", "\x7f"];
@@ -103,3 +103,22 @@ assert.match(errors.at(-1), /Only the current chain/);
 await checkout("demo");
 await browse(sib("rev-parse", "demo^"), [EDIT], { expectError: true });
 assert.match(errors.at(-1), /Only text messages/);
+
+// The graph is read once; later opens read only the chains below new tips.
+await browse();
+let n = logs.length;
+await browse();
+assert.equal(logs.length, n);
+user("more");
+await turn();
+({ frames } = await browse("", [TAB]));
+assert.equal(logs.length, n + 1);
+assert.deepEqual(logs.at(-1), ["log", "--jsonl", "--oneline", "--", "--stdin"]);
+assert(body(frames[1]).includes("(*) [user] more"));
+// Refs are read every time: a deleted name needs no read.
+n = logs.length;
+assert(body(frames[1]).includes("(named)"));
+sib("save", "-d", "named");
+({ frames } = await browse("", [TAB]));
+assert.equal(logs.length, n);
+assert(!body(frames[1]).includes("(named)") && body(frames[1]).includes("(?)"));

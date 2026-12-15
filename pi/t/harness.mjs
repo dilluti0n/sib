@@ -31,11 +31,12 @@ export const demo = chain([
 ]);
 sib("save", "demo", demo);
 
-// Every chain-jsonl the extension runs.
-export const writes = [];
+// Every chain-jsonl and log the extension runs.
+export const writes = [], logs = [];
 const spawn = cp.spawn;
 cp.spawn = (cmd, args, opts) => {
 	if (args[0] === "chain-jsonl") writes.push(args);
+	if (args[0] === "log") logs.push(args);
 	return spawn(cmd, args, opts);
 };
 syncBuiltinESMExports();

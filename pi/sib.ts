@@ -39,6 +39,17 @@ async function readGraph(range: string[]) {
 	return jsonl<LogRow>(await sib(["log", "--jsonl", "--oneline", ...range]));
 }
 
+async function refs() {
+	const [out, head] = await Promise.all([sib(["ls-refs", "refs/conv/"]),
+		sib(["git", "rev-parse", "--verify", "-q", "HEAD"]).catch(() => "")]);
+	const names = new Map<string, string[]>();
+	for (const line of out ? out.split("\n") : []) {
+		const [ref, hash] = line.split(" ");
+		names.set(hash, [...names.get(hash) ?? [], ref.replace(/^refs\/conv\//, "")]);
+	}
+	return { names, head: head || undefined };
+}
+
 async function revList(tip: string, base?: string) {
 	return (await sib(["rev-list", tip, ...(base ? ["^" + base] : [])])).split("\n");
 }
@@ -208,9 +219,11 @@ type SibSession = {
 	anchors: Map<string, string>; // Pi entry ID -> Sib hash, current Pi session only
 	// The pi of the newest extension instance; a replaced session's pi is stale.
 	pi?: ExtensionAPI;
+	// Every row read so far, parents first. A hash fixes its row; only refs move.
+	graph: Map<string, { parent: string | null; summary: string }>;
 };
 const runtime = globalThis as typeof globalThis & { [key]?: SibSession };
-const session: SibSession = runtime[key] ??= { tips: new Set(), anchors: new Map() };
+const session: SibSession = runtime[key] ??= { tips: new Set(), anchors: new Map(), graph: new Map() };
 
 let queue = Promise.resolve();
 
@@ -276,6 +289,31 @@ function sync(ctx: ExtensionContext) {
 		if (ctx.hasUI) ctx.ui.notify(msg, "error");
 		else console.error(msg);
 	});
+}
+
+// Like sib log --all plus the tips, but reads only the rows not read before.
+async function readAll(): Promise<LogRow[]> {
+	const { graph } = session;
+	const { names, head } = await refs();
+	const tips = new Set([...(head ? [head] : []), ...names.keys(), ...session.tips]);
+	const known = [...tips].filter(h => graph.has(h));
+	if (known.length < tips.size) {
+		const fresh = [...tips].filter(h => !graph.has(h));
+		// On stdin, git takes the hashes as they are; as arguments, Sib resolves each one.
+		const input = [...fresh, ...known.map(h => "^" + h)].join("\n") + "\n";
+		const rows = jsonl<LogRow>(await sib(["log", "--jsonl", "--oneline", "--", "--stdin"], input));
+		for (const { hash, parent, summary } of rows)
+			if (!graph.has(hash)) graph.set(hash, { parent, summary });
+	}
+	// The cache keeps chains whose refs are gone; show only what the tips reach.
+	const reach = new Set<string>();
+	for (const tip of tips)
+		for (let h: string | null = tip; h && graph.has(h) && !reach.has(h); h = graph.get(h)!.parent)
+			reach.add(h);
+	const rows: LogRow[] = [];
+	for (const [hash, { parent, summary }] of graph)
+		if (reach.has(hash)) rows.push({ hash, parent, names: names.get(hash) ?? [], head: hash === head, summary });
+	return rows;
 }
 
 /* UI */
@@ -559,7 +597,7 @@ async function browse(ctx: ExtensionCommandContext, args: string) {
 	const range = !!args;
 	const current = headOf(ctx.sessionManager.getBranch());
 
-	const rows = await readGraph(range ? [args] : ["--all", ...session.tips]);
+	const rows = range ? await readGraph([args]) : await readAll();
 	if (!rows.length) return ctx.ui.notify("No Sib history in this range", "info");
 	const pick = await pickChain(ctx, buildForest(rows, session.tips, current),
 		// Reverse topological order puts the range tip last.
