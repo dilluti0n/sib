@@ -41,6 +41,7 @@ Check the defaults::
     Vendor:   openai
     Endpoint: https://api.openai.com/v1/responses
     Model:    gpt-6-luna
+    API cmd:  sib plm openai
 
     HEAD: (unborn)
 
@@ -54,6 +55,24 @@ switch to it::
     sib config set vendor.cyberdyne.endpoint https://api.cyberdyne.com/v1/responses
     sib config set vendor.cyberdyne.model skynet-101-arnold
     sib config set sib.vendor cyberdyne
+
+API backend
+-----------
+
+``sib ask`` runs a shell command for each model response. The default
+uses the OpenAI Responses API. To set the command for a vendor::
+
+    sib config set vendor.openai.apiCmd 'sib plm openai'
+
+``SIB_API_CMD`` overrides the selected vendor's command. The backend
+reads the conversation as KeyFormat JSONL on stdin and writes only the
+new traces as KeyFormat JSONL on stdout.  Use fd 3 for live display
+and stderr for diagnostics. A nonzero exit status discards the
+backend's output.
+
+To invoke the OpenAI backend without running tools or moving HEAD::
+
+    sib rev-jsonl HEAD | sib plm openai 3>/dev/tty
 
 Auth
 ----
