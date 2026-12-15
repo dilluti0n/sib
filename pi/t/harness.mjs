@@ -50,6 +50,7 @@ const plain = { fg: (_, s) => s, bg: (_, s) => s, bold: s => s };
 export const models = [{ provider: "x", id: "m", api: "xapi" }];
 export const modelsSet = [];
 export const errors = [];
+export const statuses = [];
 
 let ev, sm;
 export const sessionManager = () => sm;
@@ -67,6 +68,7 @@ export const ctx = {
 	},
 	ui: {
 		notify: (msg, kind) => { if (kind === "error") errors.push(msg); },
+		setStatus: (key, text) => statuses.push([key, text]),
 		input: async () => "saved",
 		setEditorText(text) { this.editorText = text; },
 		async editor(_, prefill) { return this.edited ?? prefill; },

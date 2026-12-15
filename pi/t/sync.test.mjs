@@ -1,5 +1,5 @@
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { assert, assistant, checkout, compact, demo, head, quit, sessionManager, session, sib, start, turn, user, writes } from "./harness.mjs";
+import { assert, assistant, checkout, compact, demo, head, quit, sessionManager, session, sib, start, statuses, turn, user, writes } from "./harness.mjs";
 
 start();
 
@@ -8,6 +8,7 @@ const q1 = user("q1");
 assistant("a1");
 await turn();
 const h1 = head();
+assert.deepEqual(statuses.slice(-2), [["sib", "syncing..."], ["sib", `* ${h1.slice(0, 7)}`]]);
 assert.equal(session().anchors.get(q1), sib("rev-parse", h1 + "^"));
 user("q2");
 assistant("a2");

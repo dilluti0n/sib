@@ -265,6 +265,7 @@ function compactionTraces(entry: CompactionEntry, branch: SessionEntry[]) {
 	return [{ type: "message", role: "user", content: text }, ...toTraces(kept)];
 }
 
+// Returns the tip the branch ends at.
 async function commitBranch(branch: SessionEntry[]) {
 	const { anchors } = session;
 	const i = branch.findLastIndex(e => anchors.has(e.id));
@@ -278,13 +279,19 @@ async function commitBranch(branch: SessionEntry[]) {
 		base = await commitEntries(undefined, [[entry, compactionTraces(entry, branch)]]);
 		rest = rest.slice(c + 1);
 	}
-	await commitEntries(base, rest.map(e => [e, Array.from(toTraces([e]))]));
+	return commitEntries(base, rest.map(e => [e, Array.from(toTraces([e]))]));
 }
 
 function sync(ctx: ExtensionContext) {
 	if (!ctx.sessionManager.getSessionFile()) return;
 	const branch = ctx.sessionManager.getBranch();
-	queue = queue.then(() => commitBranch(branch)).catch(error => {
+	const status = (text?: string) => { if (ctx.hasUI) ctx.ui.setStatus("sib", text); };
+	queue = queue.then(async () => {
+		status("syncing...");
+		const tip = await commitBranch(branch);
+		status(tip && `* ${tip.slice(0, 7)}`);
+	}).catch(error => {
+		status();
 		const msg = `sib: ${error.message}`;
 		if (ctx.hasUI) ctx.ui.notify(msg, "error");
 		else console.error(msg);
