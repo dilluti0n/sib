@@ -110,6 +110,20 @@ assert_contains() {
     pass "$description"
 }
 
+assert_not_contains() {
+    local haystack=$1
+    local needle=$2
+    local description=${3:-output does not contain unexpected text}
+
+    [[ $haystack != *"$needle"* ]] || {
+        printf '\nExpected output not to contain:\n%s\n\nActual:\n%s\n' \
+            "$needle" "$haystack" >&2
+        fail "$description"
+    }
+
+    pass "$description"
+}
+
 expect_fail() {
     local description=$1
     shift

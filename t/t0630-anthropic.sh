@@ -66,6 +66,36 @@ assert_eq '["message","message","function_call","function_call_output"]' \
     "$(sib rev-jsonl "$chain" | PLM_MODEL=m "$SOURCE_DIR/plm-wrap" -f plm -t request | jq -c '[.input[].type]')" \
     'OpenAI can continue an Anthropic tool exchange without the signature'
 
+# Redacted thinking arrives whole in content_block_start and must be
+# replayed verbatim, in order, but never shown or sent to OpenAI.
+cat >"$FIX/body" <<'EOF'
+data: {"type":"message_start","message":{"model":"claude-test"}}
+data: {"type":"content_block_start","index":0,"content_block":{"type":"redacted_thinking","data":"EmwKAhgBEgy+/="}}
+data: {"type":"content_block_stop","index":0}
+data: {"type":"content_block_start","index":1,"content_block":{"type":"thinking","thinking":"","signature":""}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"thinking_delta","thinking":"line\n\n "}}
+data: {"type":"content_block_delta","index":1,"delta":{"type":"signature_delta","signature":"sig2"}}
+data: {"type":"content_block_stop","index":1}
+data: {"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"c2","name":"bash","input":{}}}
+data: {"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{\"command\":\"ls\"}"}}
+data: {"type":"content_block_stop","index":2}
+data: {"type":"message_delta","delta":{"stop_reason":"tool_use"}}
+data: {"type":"message_stop"}
+EOF
+items=$(sib rev-jsonl HEAD | sib plm anthropic 3>"$FIX/display")
+assert_eq '[{"anthropic:data":"EmwKAhgBEgy+/="},{"summary":"line\n\n ","anthropic:signature":"sig2"}]' \
+    "$(jq -sc 'map(select(.type == "reasoning") | del(.type, .["sib:model"]))' <<<"$items")" \
+    'keeps redacted data and exact thinking text'
+assert_not_contains "$(<"$FIX/display")" EmwK 'does not display redacted data'
+chain=$(printf '%s\n' "$items" '{"type":"function_call_output","call_id":"c2","content":"f"}' | sib chain-jsonl -p HEAD)
+sib rev-jsonl "$chain" | sib plm anthropic 3>/dev/null >/dev/null
+assert_eq '[{"type":"redacted_thinking","data":"EmwKAhgBEgy+/="},{"type":"thinking","thinking":"line\n\n ","signature":"sig2"},"tool_use"]' \
+    "$(jq -c '.messages[-2].content | map(select(.type != "text")) | .[0:2] + [.[2].type]' "$FIX/request")" \
+    'replays redacted and signed thinking before the tool call'
+req=$(sib rev-jsonl "$chain" | PLM_MODEL=m "$SOURCE_DIR/plm-wrap" -f plm -t request)
+assert_not_contains "$req" EmwK 'redacted data does not reach OpenAI'
+assert_not_contains "$req" sig2 'signature does not reach OpenAI'
+
 # Replay OpenAI traces without sending its opaque reasoning to Anthropic.
 raw='{"model":"gpt-test","output":[{"type":"reasoning","encrypted_content":"secret"},{"type":"function_call","call_id":"a","name":"bash","arguments":"{}"}]}'
 openai=$("$SOURCE_DIR/plm-wrap" -f response -t plm <<<"$raw")
