@@ -56,6 +56,13 @@ request() {
             elif $b.role != "user" and $b.role != "assistant" then error("unsupported role")
             elif .messages[-1].role == $b.role then .messages[-1].content += [$b.block]
             else .messages += [{role:$b.role, content:[$b.block]}] end)
+        # Caching is opt-in. One breakpoint on the last block caches the
+        # whole prefix, tools and system included; the next request finds
+        # it by looking back. Thinking blocks cannot take one.
+        | if (.messages[-1].content[-1].type // "") as $t
+             | ["text", "image", "tool_use", "tool_result"] | index($t)
+          then .messages[-1].content[-1].cache_control = {type: "ephemeral"}
+          else . end
         | if $thinking != null then .thinking = $thinking else . end
         | if $tools != null then .tools = $tools else . end
         | if $choice != "" then .tool_choice = choice else . end

@@ -38,6 +38,16 @@ assert_eq '["claude-test",false,"hello","object"]' \
     "$(jq -c '[.model,.stream,.messages[0].content[0].text,.tools[0].input_schema.type]' "$FIX/request")" \
     'model, streaming, text and tool schema reach the request'
 
+# One cache breakpoint, on the last block
+cache_points() {
+    jq -c '[paths(type == "object" and has("cache_control")) | map(tostring) | join(".")]' "$FIX/request"
+}
+assert_eq '["messages.0.content.0"]' "$(cache_points)" 'marks the last block for caching'
+chain=$(printf '%s\n' '{"type":"reasoning","summary":"t","anthropic:signature":"s"}' |
+    sib chain-jsonl -p HEAD)
+sib rev-jsonl "$chain" | sib plm anthropic 3>/dev/null >/dev/null
+assert_eq '[]' "$(cache_points)" 'a thinking block takes no breakpoint'
+
 export CTYPE=text/event-stream
 cat >"$FIX/body" <<'EOF'
 event: message_start
