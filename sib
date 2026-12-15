@@ -212,9 +212,11 @@ cmd_ls_chain() {
 #   HEAD, @          HEAD
 #   refs/...         as is
 #   <n>, conv/<n>    refs/conv/<n>, if it exists
+#   <r>/<n>          refs/remotes/<r>/<n>, if it exists and <r> is not conv
 #   <hex>            the commit it abbreviates
 #
-# A <name> that is both a conversation and a commit is ambiguous.
+# A <name> that matches more than one of them is ambiguous. conv/<n>
+# never matches a remote one, so it always picks the conversation.
 #
 
 # Print the existing conversation ref <name> refers to
@@ -238,6 +240,14 @@ resolve_name() {
     esac
 
     ref=$(conv_lookup "$name")
+    if [[ $name == */* && $name != conv/* ]] && lgit show-ref --verify --quiet "refs/remotes/$name"; then
+        if [[ -n $ref ]]; then
+            echo "fatal: $name is both a conversation and a remote one;" \
+                 "use conv/$name or refs/remotes/$name" >&2
+            return 1
+        fi
+        ref=refs/remotes/$name
+    fi
     if [[ $name =~ ^[0-9a-f]{4,40}$ ]]; then
         hashes=$(lgit rev-parse --disambiguate="$name" 2>/dev/null |
                      lgit cat-file --batch-check='%(objecttype) %(objectname)' |

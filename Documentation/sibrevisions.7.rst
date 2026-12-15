@@ -21,9 +21,7 @@ SYNOPSIS
 DESCRIPTION
 ===========
 
-Sib commands take one of the arguments below. Sib resolves conversation
-names itself and hands git only full ref names or object ids, so git's own
-name lookup (tags, branches, remotes) never applies.
+Sib commands take one of the arguments below.
 
 Chain-ish
 ---------
@@ -43,12 +41,15 @@ resolved as follows:
 *n*, **conv/**\ *n*
     **refs/conv/**\ *n*, if it exists.
 
+*r*\ **/**\ *n*
+    **refs/remotes/**\ *r*\ **/**\ *n*, if it exists and *r* is not
+    **conv**.
+
 *<hex>*
     The commit whose object id starts with these 4 to 40 hex digits.
 
-A *<name>* that is both a conversation and a commit is an error; write
-**conv/**\ *n* or a longer hash. Tags and branches are never found by short
-name.
+A *<name>* that matches more than one of the above is an error; write
+**conv/**\ *n*, **refs/remotes/**\ *r*\ **/**\ *n* or a longer hash.
 
 *<suffix>* is passed to git as is; see **gitrevisions**\ (7). The useful
 ones are **~**\ *n* (*n*\ th ancestor), **^** (parent) and **@{**\ *n*\ **}**

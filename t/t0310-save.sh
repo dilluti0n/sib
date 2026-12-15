@@ -20,7 +20,16 @@ sib save topic/b "$b" 2>/dev/null
 sib save -- -dash "$a" 2>/dev/null
 
 assert_contains "$(sib log topic/a)" "chain $a (-dash, topic/a)" 'full log decorates aliases'
-assert_contains "$(sib log --oneline)" '(HEAD)' 'flat history marks detached HEAD'
+assert_contains "$(sib log --oneline)" '(HEAD, refs/remotes/hub/shared)' \
+    'flat history marks detached HEAD and remote names'
+assert_eq '["refs/remotes/hub/shared"]' "$(sib log --json --oneline "$root..$mid" | jq -c '.[0].names')" \
+    'remote names are full ref names'
+assert_eq "$mid" "$(sib rev-parse "$(sib log --json --oneline "$root..$mid" | jq -r '.[0].names[0]')")" \
+    'every name in JSON is a chain-ish'
+assert_eq '3 4' "$(sib log --refs-only --oneline | awk 'END { printf NR }') $(sib log --refs-only --remotes --oneline | awk 'END { print NR }')" \
+    '--remotes counts remote names as saved'
+assert_eq hidden "$(sib log --remotes --oneline | sed -n '$s/.*: //p')" \
+    '--remotes alone walks remote conversations only'
 assert_contains "$(sib log --oneline topic/a)" 'hidden' 'unfiltered log keeps unnamed nodes'
 flat=$(sib log --refs-only --oneline)
 assert_eq 3 "$(awk 'END { print NR }' <<<"$flat")" 'one row per named chain, including siblings'
