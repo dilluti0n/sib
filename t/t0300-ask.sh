@@ -209,4 +209,9 @@ assert_eq "$user" "$(head_hash)" "sib ask -K with -i leaves HEAD alone"
 expect_fail "sib ask -i rejects a non-numeric fd" sib ask -ci file </dev/null
 expect_fail "sib ask -i rejects a closed fd" sib ask -ci 9 9>&- </dev/null
 
+head=$(head_hash)
+expect_fail "sib ask rejects a prompt given as arguments" sib ask -c hello </dev/null
+assert_eq "$head" "$(head_hash)" \
+    "sib ask with arguments leaves HEAD unchanged"
+
 test_done

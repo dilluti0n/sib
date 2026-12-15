@@ -55,6 +55,7 @@ while getopts he:m:p:nKrcji: o; do
     esac
 done
 shift $((OPTIND - 1))
+[[ $# -eq 0 ]] || { usage >&2; exit 1; }
 
 [[ -z $resend || $input_format == text ]] || die '-r and -j cannot be used together'
 
