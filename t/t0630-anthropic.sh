@@ -75,6 +75,12 @@ assert_eq '["adaptive","text","tool_use","tool_result"]' \
     "$(jq -c '[.thinking.type,.messages[].content[].type]' "$FIX/request")" \
     'Anthropic can continue an OpenAI tool exchange without encrypted reasoning'
 
+rm -f "$FIX/request"
+expect_fail 'fails when the header command prints nothing' \
+    env PLM_HEADER_CMD='false | sed p' sib plm anthropic < <(sib rev-jsonl HEAD)
+[[ ! -e $FIX/request ]] || fail 'no request is sent without auth headers'
+pass 'no request is sent without auth headers'
+
 printf 'data: {"type":"error","error":{"message":"busy"}}\n' >"$FIX/body"
 expect_fail 'rejects stream errors' sib plm anthropic < <(sib rev-jsonl HEAD)
 printf 'data: {"type":"message_start","message":{"model":"m"}}\n' >"$FIX/body"

@@ -119,16 +119,26 @@ display() {
 }
 
 req=$(request)
+
+# Run the header command before curl so a failure stops the request.
+# A pipeline like `pass ... | sed ...' succeeds with no output when
+# pass fails.
+auth=
+if [[ -n ${PLM_HEADER_CMD:-} ]]; then
+    auth=$(sh -c "$PLM_HEADER_CMD") && [[ -n $auth ]] || {
+        echo "header command failed: $PLM_HEADER_CMD" >&2
+        exit 1
+    }
+elif [[ -n ${PLM_API_KEY:-} ]]; then
+    auth="x-api-key: $PLM_API_KEY"
+fi
+
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 {
     echo 'Content-Type: application/json'
     echo 'anthropic-version: 2023-06-01'
-    if [[ -n ${PLM_HEADER_CMD:-} ]]; then
-        sh -c "$PLM_HEADER_CMD"
-    elif [[ -n ${PLM_API_KEY:-} ]]; then
-        printf 'x-api-key: %s\n' "$PLM_API_KEY"
-    fi
+    [[ -z $auth ]] || printf '%s\n' "$auth"
 } >"$tmp/headers"
 
 curl -sS -N --fail-with-body -D "$tmp/http" -H @"$tmp/headers" \
