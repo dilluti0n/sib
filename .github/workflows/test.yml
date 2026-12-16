@@ -101,6 +101,16 @@ jobs:
           echo "$got"
           test "$got" = "$WANT"
 
+      # sib log needs vis.jq next to the installed programs
+      - name: Check the installed sib log
+        run: |
+          export SIB_DIR=$RUNNER_TEMP/store
+          /usr/local/bin/sib init
+          printf 'x\033]y' | /usr/local/bin/sib ask -n -c
+          got=$(/usr/local/bin/sib log --oneline)
+          echo "$got"
+          case $got in *'x^[]y'*) ;; *) exit 1 ;; esac
+
       - name: Check man finds the installed pages
         run: |
           got=$(man -w 7 sibrevisions)

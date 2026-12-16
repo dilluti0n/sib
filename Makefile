@@ -3,6 +3,7 @@ MANDIR := ${PREFIX}/share/man
 
 SIB = $(filter-out %.tar.gz, $(wildcard sib-*)) sib
 PLM = $(wildcard plm-*)
+LIB = $(wildcard *.jq)
 GIT_VERSION = $(if $(wildcard .git),$(shell git describe --always --dirty 2>/dev/null))
 VERSION = $(or $(patsubst v%,%,$(GIT_VERSION)),$(shell cat VERSION))
 PN = sib-${VERSION}
@@ -18,7 +19,7 @@ MAN = $(sort ${MAN_SRC} $(wildcard Documentation/*.[1-9]))
 tarball: doc
 	rm -rf ${PN}
 	mkdir -p ${PN}/Documentation
-	cp -p ${SIB} ${PLM} Makefile README.md COPYING ${PN}
+	cp -p ${SIB} ${PLM} ${LIB} Makefile README.md COPYING ${PN}
 	cp -p ${MAN} ${PN}/Documentation
 	echo '${VERSION}' >${PN}/VERSION
 	tar -cf ${PN}.tar ${PN}
@@ -61,7 +62,7 @@ clean:
 
 install: uninstall $(if ${RST2MAN},doc)
 	mkdir -p ${DESTDIR}${PREFIX}/bin ${DESTDIR}${PREFIX}/libexec/sib-core
-	cp -R ${SIB} ${PLM} ${DESTDIR}${PREFIX}/libexec/sib-core
+	cp -R ${SIB} ${PLM} ${LIB} ${DESTDIR}${PREFIX}/libexec/sib-core
 	echo '${VERSION}' >${DESTDIR}${PREFIX}/libexec/sib-core/VERSION
 	ln -sf	../libexec/sib-core/sib ${DESTDIR}${PREFIX}/bin/sib
 	chmod 755 ${DESTDIR}${PREFIX}/bin/sib

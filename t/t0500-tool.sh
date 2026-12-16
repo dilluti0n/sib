@@ -183,6 +183,21 @@ assert_eq $'message\nfunction_call\nfunction_call_output' \
     "$(sib rev-jsonl "$tip" | jq -r .type)" \
     "sib ask chains the tool output on its call even if HEAD moved"
 
+# An unterminated OSC would eat the terminal output after it
+cat >"$SIB_DIR/tools/osc" <<'EOF'
+#!/usr/bin/env bash
+printf 'x\033]99;\ty\177'
+EOF
+chmod +x "$SIB_DIR/tools/osc"
+ask_out=$(printf 'use a tool' |
+    MOCK_FC_NAME=osc MOCK_FUNCTION_CALL_ONCE="$TMPDIR_ROOT/fc-osc" sib ask -n 2>/dev/null)
+assert_contains "$ask_out" 'function_call_output: x^[]99; y^?' \
+    "sib ask shows control characters of the tool output in caret notation"
+
+assert_eq $'x\033]99;\ty\177' \
+    "$(sib rev-jsonl HEAD | jq -j 'select(.type == "function_call_output") | .content')" \
+    "sib ask stores the tool output with its control characters"
+
 rm -f "$TMPDIR_ROOT/fc-closed"
 printf 'use a tool' |
     run_closed_stdout env MOCK_FUNCTION_CALL_ONCE="$TMPDIR_ROOT/fc-closed" \

@@ -67,8 +67,9 @@ traces() {
 }
 
 rows() {
-    traces | jq -nrc --arg mode "$mode" --argjson brief "$oneline" --arg head "$head" \
-        --rawfile ids <(printf '%s' "$ids") --rawfile refs <(printf '%s' "$refs") '
+    traces | jq -nrc --arg mode "$mode" --argjson brief "$oneline" \
+                --arg head "$head" --rawfile ids <(printf '%s' "$ids") \
+                --rawfile refs <(printf '%s' "$refs") "$(<"$(dirname -- "${BASH_SOURCE[0]}")/vis.jq")"'
         def line1:
             first(split("\n")[] | gsub("[\t\r]"; " ") | sub("^ +| +$"; ""; "g")
                 | select(. != "")) // "";
@@ -82,15 +83,8 @@ rows() {
             (if .status then "[\(.status)] " else "" end) +
                 ([$type, $rest[]] | map(select(. != "")) | join(": "));
         def rstrip_nl: if endswith("\n") then .[:-1] | rstrip_nl else . end;
-        # Traces may hold raw terminal output; show control characters
-        # other than tab and newline in caret notation so printing the log
-        # cannot drive the terminal. JSON output keeps them as is.
-        def vis:
-            gsub("(?<c>[[:cntrl:]])"; .c | explode[0] |
-                if . == 9 or . == 10 then [.] | implode
-                elif . < 32 then "^" + ([. + 64] | implode)
-                elif . == 127 then "^?"
-                else "M-^" + ([. - 64] | implode) end);
+        # Text output escapes control characters with vis; JSON output
+        # keeps them as is.
         def full($hash):
             "chain \($hash)\n" +
             ([to_entries[] | select(.key != "content") | "\(.key): \(.value | rstrip_nl)\n"] | join("")) +

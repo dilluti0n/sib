@@ -159,8 +159,10 @@ while :; do
 
     # Show each output squeezed to one line, like plm-send does for
     # calls. Only now: the tool has run, so keep its output even if
-    # nobody reads this
-    jq -r '(.content // "" | gsub("\\s+"; " ") | ltrimstr(" ") | rtrimstr(" ")) as $l
+    # nobody reads this. Tool output may hold raw terminal sequences, so
+    # escape them with vis like sib log does.
+    jq -r "$(<"$(dirname -- "${BASH_SOURCE[0]}")/vis.jq")"'
+           (.content // "" | gsub("\\s+"; " ") | ltrimstr(" ") | rtrimstr(" ") | vis) as $l
            | "function_call_output: " + $l[:80]
              + (if ($l | length) > 80 then "..." else "" end)' <<<"$out"
 done

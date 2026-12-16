@@ -264,6 +264,9 @@ for program in "$SOURCE_DIR"/sib-*; do
     cp "$program" "$RUNTIME/"
 done
 
+# Shared jq definitions, found next to the programs
+cp "$SOURCE_DIR"/*.jq "$RUNTIME/"
+
 # The real HTTP layer; tests fake curl beneath it
 cp "$SOURCE_DIR/plm-http" "$RUNTIME/"
 
