@@ -17,7 +17,7 @@ cat >"$RUNTIME/curl" <<'EOF'
 set -eu
 while (($#)); do
     case $1 in
-        -H) cp "${2#@}" "$FIX/headers" ;;
+        -H) cat "${2#@}" >"$FIX/headers" ;;
     esac
     shift
 done

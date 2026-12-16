@@ -110,9 +110,24 @@ assert_eq "ok" \
     "$(printf '%s' '{"command":"echo ok"}' | "$SOURCE_DIR/contrib/tools/bash")" \
     "contrib bash tool runs the command"
 
-assert_eq "ok" \
-    "$(printf '%s' '{"command":"echo ok","timeout":10}' | "$SOURCE_DIR/contrib/tools/bash")" \
-    "contrib bash tool runs a command within its timeout"
+if command -v timeout >/dev/null; then
+    assert_eq "ok" \
+        "$(printf '%s' '{"command":"echo ok","timeout":10}' | "$SOURCE_DIR/contrib/tools/bash")" \
+        "contrib bash tool runs a command within its timeout"
+else
+    pass "contrib bash tool runs a command within its timeout # SKIP no timeout(1)"
+fi
+
+# Only what the tool needs, so no timeout(1)
+mkdir "$TMPDIR_ROOT/notimeout"
+for c in bash cat jq; do
+    ln -s "$(command -v "$c")" "$TMPDIR_ROOT/notimeout/"
+done
+status=0
+out=$(printf '%s' '{"command":"echo ok","timeout":10}' |
+    PATH=$TMPDIR_ROOT/notimeout "$SOURCE_DIR/contrib/tools/bash") || status=$?
+assert_eq "1:timeout(1) is not available here; run again without a timeout" "$status:$out" \
+    "contrib bash tool asks to retry without timeout(1)"
 
 status=0
 out=$(printf '%s' '{"command":"echo out; exit 3"}' | "$SOURCE_DIR/contrib/tools/bash") || status=$?

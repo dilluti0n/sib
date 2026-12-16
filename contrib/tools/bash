@@ -5,6 +5,10 @@ cmd=$(jq -r .command <<<"$in") || exit
 secs=$(jq -r '.timeout // empty | if type == "number" and . > 0 then . else "bad" end' \
     <<<"$in") || exit
 [[ $secs != bad ]] || { echo "timeout must be a positive number of seconds"; exit 1; }
+# timeout(1) is POSIX.1-2024, which macOS does not follow yet. Tell the
+# model, so that it can run the command again without one.
+[[ -z $secs ]] || command -v timeout >/dev/null ||
+    { echo "timeout(1) is not available here; run again without a timeout"; exit 1; }
 
 if [[ -n $secs ]]; then
     timeout -k 5 "$secs" bash -c "$cmd" 2>&1 </dev/null

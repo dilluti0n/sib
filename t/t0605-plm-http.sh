@@ -9,7 +9,7 @@ export FIX=$TMPDIR_ROOT PLM_ENDPOINT=http://fake.invalid
 cat >"$RUNTIME/curl" <<'EOF'
 #!/usr/bin/env bash
 while (($#)); do
-    [[ $1 != -H ]] || cp "${2#@}" "$FIX/headers"
+    [[ $1 != -H ]] || cat "${2#@}" >"$FIX/headers"
     shift
 done
 cat >"$FIX/request"

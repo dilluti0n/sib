@@ -112,8 +112,11 @@ print(s.server_address[1], flush=True)
 s.serve_forever()
 EOF
 
-coproc SERVER { exec python3 "$TMPDIR_ROOT/server.py" "$GATE"; }
-read -r port <&"${SERVER[0]}"
+# No coproc in bash 3.2. fd 8 holds the server's stdin until we exit.
+mkfifo "$TMPDIR_ROOT/srv.in" "$TMPDIR_ROOT/srv.out"
+python3 "$TMPDIR_ROOT/server.py" "$GATE" <"$TMPDIR_ROOT/srv.in" >"$TMPDIR_ROOT/srv.out" &
+exec 8>"$TMPDIR_ROOT/srv.in"
+read -r port <"$TMPDIR_ROOT/srv.out"
 URL=http://127.0.0.1:$port
 
 # Wait until $1 contains $2, for up to 5s
