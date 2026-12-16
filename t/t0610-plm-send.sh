@@ -115,6 +115,22 @@ assert_eq $'thinking\n\nhi\nfunction_call: get_weather({"city":"Seoul"})' \
     "$(plm_send_display "$TMPDIR_ROOT/json.http")" \
     "plm-send shows function calls in a JSON response"
 
+# An unterminated OSC from the model would eat the terminal output after it
+{
+    sse_http sse response.output_text.delta '"delta":"x\u001b]9;\ty"'
+    sse response.completed '"response":{"id":"r1","output":[]}'
+} >"$TMPDIR_ROOT/esc.http"
+assert_eq $'x^[]9;\ty' "$(plm_send_display "$TMPDIR_ROOT/esc.http")" \
+    "plm-send shows control characters of a stream in caret notation"
+
+{
+    printf 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n'
+    printf '{"output":[%s]}\n' \
+        '{"type":"message","content":[{"type":"output_text","text":"x\u001b]9;y"}]}'
+} >"$TMPDIR_ROOT/esc-json.http"
+assert_eq 'x^[]9;y' "$(plm_send_display "$TMPDIR_ROOT/esc-json.http")" \
+    "plm-send shows control characters of a JSON response in caret notation"
+
 #
 # Auth headers
 #

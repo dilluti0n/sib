@@ -5,6 +5,9 @@
 set -euo pipefail
 { : >&3; } 2>/dev/null || exec 3>&2
 
+# Displayed text may hold raw terminal sequences; escape them with vis
+vis_jq=$(<"$(dirname -- "${BASH_SOURCE[0]}")/vis.jq")$'\n'
+
 # Do not send credentials to the dispatcher's OpenAI fallback.
 : "${PLM_ENDPOINT:?set the Anthropic Messages endpoint}"
 : "${PLM_MODEL:?set the Anthropic model}"
@@ -120,12 +123,12 @@ response() {
 
 # Display is best effort. Keep receiving even if the display pipe closes.
 display() {
-    jq -Rrj --unbuffered 'select(startswith("data:")) | .[5:] | fromjson? |
-        if .type == "content_block_delta" then
+    jq -Rrj --unbuffered "$vis_jq"'select(startswith("data:")) | .[5:] | fromjson? |
+        (if .type == "content_block_delta" then
             .delta | .text // .thinking // .partial_json // empty
         elif .type == "content_block_start" and .content_block.type == "tool_use" then
             "function_call: \(.content_block.name) "
-        elif .type == "content_block_stop" then "\n" else empty end' >&3 || cat >/dev/null
+        elif .type == "content_block_stop" then "\n" else empty end) | vis' >&3 || cat >/dev/null
 }
 
 req=$(request)
@@ -142,6 +145,6 @@ if grep -qi '^content-type: *text/event-stream' "$tmp/headers"; then
 else
     items=$(response <"$tmp/body")
     printf '%s\n' "$items"
-    jq -r 'if .type == "function_call" then "function_call: \(.name)(\(.content))"
-           else .content // .summary // empty end' <<<"$items" >&3 || :
+    jq -r "$vis_jq"'if .type == "function_call" then "function_call: \(.name)(\(.content))"
+           else .content // .summary // empty end | vis' <<<"$items" >&3 || :
 fi

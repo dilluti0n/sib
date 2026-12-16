@@ -134,6 +134,7 @@ reflog=$(sib show "$parent:content" 2>/dev/null | tr -s '[:space:]' ' ' | cut -c
 while :; do
     # Never send a partial conversation if reading the chain fails.
     history=$(sib rev-jsonl "$parent") || die 'fail to read chain'
+    # TODO: escape the display once here rather than in each backend
     {
         items=$(sh -c "$SIB_API_CMD" <<<"$history") || die 'API backend failed'
     } 3>&1

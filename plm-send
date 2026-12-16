@@ -6,6 +6,9 @@ set -o pipefail
 # print message to fd 3, response to stdout; fall back to stderr
 { : >&3; } 2>/dev/null || exec 3>&2
 
+# Displayed text may hold raw terminal sequences; escape them with vis
+vis_jq=$(<"$(dirname -- "${BASH_SOURCE[0]}")/vis.jq")$'\n' || exit
+
 # one line per function call
 fc_line='"function_call: \(.name)(\(.arguments))"'
 
@@ -17,24 +20,24 @@ trap 'rm -rf "$tmp"' EXIT
 # drain the rest so the response still lands.
 plm-http -D "$tmp/headers" | tee "$tmp/body" |
     sed -u 's/\r$//; /^data:/!d; s/^data: \{0,1\}//' | {
-    jq --unbuffered -Rrj --arg debug "${PLM_DEBUG:-}" "fromjson? |
-        if .type == \"response.output_text.delta\" then .delta // empty
+    jq --unbuffered -Rrj --arg debug "${PLM_DEBUG:-}" "$vis_jq""fromjson? |
+        (if .type == \"response.output_text.delta\" then .delta // empty
         elif .type == \"response.output_text.done\" then \"\\n\"
         elif .type == \"response.reasoning_summary_text.delta\" then .delta // empty
         elif .type == \"response.reasoning_summary_text.done\" then \"\\n\\n\"
         elif .type == \"response.output_item.done\" then
             .item | select(.type == \"function_call\") | $fc_line + \"\\n\"
         elif \$debug != \"\" then \"event: \\(.type)\\ndata: \\(tojson)\\n\"
-        else empty end" >&3 || cat >/dev/null; } || exit 1
+        else empty end) | vis" >&3 || cat >/dev/null; } || exit 1
 
 if grep -qi '^content-type: *application/json' "$tmp/headers"; then
     res=$(<"$tmp/body")
     printf '%s\n' "$res"
-    jq -r ".output[]? |
-           if .type == \"reasoning\" then (.summary[]? | .text + \"\\n\")
+    jq -r "$vis_jq"".output[]? |
+           (if .type == \"reasoning\" then (.summary[]? | .text + \"\\n\")
            elif .type == \"message\" then .content[0].text
            elif .type == \"function_call\" then $fc_line
-           else empty end" <<<"$res" >&3
+           else empty end) | vis" <<<"$res" >&3
     # The response is out; a failed display does not undo it
     exit 0
 fi

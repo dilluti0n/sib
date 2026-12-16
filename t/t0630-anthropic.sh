@@ -128,6 +128,26 @@ assert_eq "[\"call_a_fc_b\",\"call_a_fc_b\",\"${long:0:64}\",\"${long:0:64}\"]" 
     "$(jq -c '[.messages[].content[] | .id // .tool_use_id // empty]' "$FIX/request")" \
     'tool ids are mapped to what Anthropic accepts, alike on both ends'
 
+# An unterminated OSC from the model would eat the terminal output after it
+cat >"$FIX/body" <<'EOF'
+data: {"type":"message_start","message":{"model":"claude-test"}}
+data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"x\u001b]9;\ty"}}
+data: {"type":"content_block_stop","index":0}
+data: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}
+data: {"type":"message_stop"}
+EOF
+items=$(sib rev-jsonl HEAD | sib plm anthropic 3>"$FIX/display")
+assert_eq $'x^[]9;\ty' "$(<"$FIX/display")" \
+    'shows control characters of a stream in caret notation'
+assert_eq $'x\033]9;\ty' "$(jq -r .content <<<"$items")" \
+    'keeps control characters in the response'
+
+printf '%s\n' '{"model":"m","stop_reason":"end_turn","content":[{"type":"text","text":"x\u001b]9;y"}]}' >"$FIX/body"
+CTYPE=application/json sib plm anthropic < <(sib rev-jsonl HEAD) >/dev/null 3>"$FIX/display"
+assert_eq 'x^[]9;y' "$(<"$FIX/display")" \
+    'shows control characters of a JSON response in caret notation'
+
 printf '<h1>overloaded</h1>' >"$FIX/body"
 assert_contains "$(STATUS=529 CTYPE=text/html sib plm anthropic < <(sib rev-jsonl HEAD) 2>&1 3>/dev/null)" \
     '<h1>overloaded</h1>' 'reports an error body that is not JSON'
