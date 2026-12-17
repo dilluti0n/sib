@@ -104,6 +104,10 @@ assert.equal(ctx.ui.editorText, "q2");
 ({ frames, pick } = await browse("demo", [ENTER]));
 assert.match(frames[0][0], /\[range\]/);
 assert.equal(pick.hash, sib("rev-parse", "demo"));
+// The parent q2 was loaded onto has a child, so it is no longer a tip.
+({ frames } = await browse("", [TAB]));
+assert.match(body(frames[1]), /\w{7} \[assistant\] alt/);
+assert(!session().tips.has(sib("rev-parse", q2 + "^")));
 
 // Colors of the real theme.
 const { raw } = await browse("", [], { theme });

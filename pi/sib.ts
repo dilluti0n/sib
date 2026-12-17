@@ -428,8 +428,12 @@ async function readAll(): Promise<LogRow[]> {
 			reach.add(h);
 	const rows: LogRow[] = [];
 	for (const [hash, { parent, summary }] of graph)
-		if (reach.has(hash))
+		if (reach.has(hash)) {
 			rows.push({ hash, parent, names: names.get(hash) ?? [], head: hash === head, summary });
+			// Loading a user message checks out its parent, which then has a child;
+			// the child's tip reaches it, so it is no longer a tip.
+			if (parent) session.tips.delete(parent);
+		}
 	return rows;
 }
 
