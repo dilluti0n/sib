@@ -237,4 +237,25 @@ expect_fail \
     "show-ref requires exactly one argument" \
     sib show-ref refs/conv/core-cas refs/conv/work
 
+sib update-ref refs/remotes/origin/core-remote "$deterministic_child_a"
+assert_eq "$deterministic_root_a" "$(sib rev-parse origin/core-remote~1)" \
+    "rev-parse resolves <remote>/<name> to refs/remotes/"
+sib update-ref refs/conv/origin/core-remote "$deterministic_root_a"
+expect_fail \
+    "rev-parse rejects a name that is both a conversation and a remote one" \
+    sib rev-parse origin/core-remote
+assert_eq "$deterministic_root_a" "$(sib rev-parse conv/origin/core-remote)" \
+    "conv/ disambiguates a conversation from a remote one"
+assert_eq "$deterministic_child_a" "$(sib rev-parse refs/remotes/origin/core-remote)" \
+    "refs/remotes/ disambiguates a remote conversation"
+sib update-ref -d refs/conv/origin/core-remote
+sib update-ref refs/remotes/conv/core-pair "$deterministic_root_a"
+assert_eq "$deterministic_child_a" "$(sib rev-parse conv/core-pair)" \
+    "conv/ never names a conversation of a remote named conv"
+assert_eq "$deterministic_root_a" "$(sib rev-parse refs/remotes/conv/core-pair)" \
+    "refs/remotes/ still reaches a remote named conv"
+sib update-ref -d refs/remotes/conv/core-pair
+assert_eq "refs/conv/origin/core-remote" "$(sib rev-parse --ref origin/core-remote)" \
+    "rev-parse --ref never names a remote conversation"
+
 test_done
