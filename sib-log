@@ -78,7 +78,8 @@ rows() {
             (if $type == "message" then [.role // "", $body]
              elif $type == "function_call" then ["\(.name // "")(\($body))"]
              elif $type == "reasoning" then
-                [.summary // "" | line1 | if . == "" then "(no summary)" else . end]
+                [.summary // "" | line1 | if . == "" then $body else . end
+                 | if . == "" then "(no summary)" else . end]
              else [$body] end) as $rest |
             (if .status then "[\(.status)] " else "" end) +
                 ([$type, $rest[]] | map(select(. != "")) | join(": "));

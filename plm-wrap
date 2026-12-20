@@ -45,7 +45,11 @@ response_to_plm() {
          elif .type == "function_call" then
              {call_id, name, content: .arguments}
          elif .type == "reasoning" then
-             {summary: ([.summary[]? | .text] | join("\n\n")), encrypted_content}
+             # Raw reasoning (local models) comes as reasoning_text content
+             {summary: ([.summary[]? | .text] | join("\n\n")),
+              content: ([.content[]? | select(.type == "reasoning_text") | .text]
+                        | if . == [] then null else join("\n\n") end),
+              encrypted_content: (.encrypted_content | if . == "" then null else . end)}
          else
              empty
          end) as $item
@@ -104,11 +108,16 @@ plm_to_request() {
                 {type, call_id, name, arguments: .content}
             elif .type == "function_call_output" then
                 {type, call_id, output: .content}
-            elif .type == "reasoning" and .encrypted_content != null then
+            elif .type == "reasoning"
+                 and ((.encrypted_content // "") != "" or .content != null) then
                 {type,
                  summary: (if (.summary // "") == "" then []
-                           else [{type: "summary_text", text: .summary}] end),
-                 encrypted_content}
+                           else [{type: "summary_text", text: .summary}] end)}
+                + (if .content != null then
+                       {content: [{type: "reasoning_text", text: .content}]}
+                   else {} end)
+                + (if (.encrypted_content // "") != "" then {encrypted_content}
+                   else {} end)
             else
                 empty
             end ],

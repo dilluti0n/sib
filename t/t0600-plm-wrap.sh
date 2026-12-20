@@ -35,6 +35,28 @@ EOF
     "$("$PLM_WRAP" -f response -t plm <<<"$raw_response")" \
     "plm-wrap maps each output item to one plm line"
 
+llama_response='{"model": "m1", "output": [
+  {"type": "reasoning", "summary": [], "encrypted_content": "", "status": "completed",
+   "content": [{"type": "reasoning_text", "text": "think"}]}]}'
+
+llama_trace='{"type":"reasoning","summary":"","content":"think","sib:model":"m1"}'
+
+assert_eq \
+    "$llama_trace" \
+    "$("$PLM_WRAP" -f response -t plm <<<"$llama_response")" \
+    "plm-wrap stores raw reasoning_text in content"
+
+assert_eq \
+    '[{"type":"reasoning","summary":[],"content":[{"type":"reasoning_text","text":"think"}]}]' \
+    "$(PLM_MODEL=m PLM_USE_STREAM=false "$PLM_WRAP" -f plm -t request <<<"$llama_trace" | jq -c .input)" \
+    "plm-wrap replays raw reasoning as reasoning_text content"
+
+assert_eq \
+    '[]' \
+    "$(printf '%s\n' '{"type":"reasoning","summary":"x","encrypted_content":""}' |
+        PLM_MODEL=m PLM_USE_STREAM=false "$PLM_WRAP" -f plm -t request | jq -c .input)" \
+    "plm-wrap does not replay a summary alone"
+
 assert_eq \
     '{"type":"message","role":"user","content":"hi\n"}' \
     "$(printf 'hi\n' | "$PLM_WRAP" -f text -t plm)" \

@@ -17,7 +17,7 @@ to its own API, not necessarily under the same names.
 |                       | ``function_call_output``, ``reasoning``      |
 +-----------------------+----------------------------------------------+
 | ``content``           | Payload: message text, call arguments, call  |
-|                       | output                                       |
+|                       | output, raw reasoning text                   |
 +-----------------------+----------------------------------------------+
 | ``summary``           | ``reasoning``. Visible thinking text or      |
 |                       | summaries joined by blank lines              |
