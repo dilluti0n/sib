@@ -42,6 +42,10 @@ type node struct {
 	Trace map[string]string
 }
 
+func (n node) IsMessage() bool {
+	return n.Trace["type"] == "" || n.Trace["type"] == "message"
+}
+
 // Body is the key to show as text.
 func (n node) Body() string {
 	// Reasoning may have only a summary. See Documentation/KeyFormat.rst
@@ -49,6 +53,12 @@ func (n node) Body() string {
 		return "summary"
 	}
 	return "content"
+}
+
+// Preview is the start of the body in one line.
+func (n node) Preview() string {
+	r := []rune(strings.Join(strings.Fields(n.Trace[n.Body()]), " "))
+	return string(r[:min(len(r), 200)])
 }
 
 // Show raw HTML as text; goldmark drops it by default
@@ -76,32 +86,6 @@ func (n node) Markdown() template.HTML {
 	return template.HTML(b.String())
 }
 
-// part is a message, or the steps between two messages.
-type part struct {
-	Message *node
-	Steps   []node
-}
-
-func split(nodes []node) (parts []part) {
-	var steps []node
-	flush := func() {
-		if steps != nil {
-			parts = append(parts, part{Steps: steps})
-			steps = nil
-		}
-	}
-	for _, n := range nodes {
-		if t := n.Trace["type"]; t == "" || t == "message" {
-			flush()
-			parts = append(parts, part{Message: &n})
-		} else {
-			steps = append(steps, n)
-		}
-	}
-	flush()
-	return parts
-}
-
 func main() {
 	addr := flag.String("l", "127.0.0.1:8042", "listen on `address`")
 	flag.Parse()
@@ -119,7 +103,7 @@ func main() {
 		}
 		var nodes []node
 		json.Unmarshal(out, &nodes)
-		page.ExecuteTemplate(w, "chain", split(nodes))
+		page.ExecuteTemplate(w, "chain", nodes)
 	})
 	log.Fatal(http.ListenAndServe(*addr, nil))
 }
