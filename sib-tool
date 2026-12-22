@@ -17,12 +17,15 @@ usage() {
     cat <<EOF
 usage: ${NAME} pending [<chain-ish>]
        ${NAME} run
+       ${NAME} answer <content>
 
   pending  Print function_call items on <chain-ish> (default HEAD)
            that have no function_call_output with the same call_id
   run      Read function_call items from stdin, run
            \$SIB_DIR/tools/<name> for each with the arguments on stdin,
            and print function_call_output items
+  answer   Read function_call items from stdin, and print a
+           function_call_output item with <content> for each
 EOF
 }
 
@@ -68,12 +71,21 @@ cmd_run() {
     done
 }
 
+cmd_answer() {
+    [[ $# -eq 1 ]] || { usage >&2; exit 1; }
+
+    jq -c --arg content "$1" '
+        if .type == "function_call" then {type: "function_call_output", call_id, content: $content}
+        else error("not a function_call: \(tojson)") end'
+}
+
 [[ $# -ge 1 ]] || { usage >&2; exit 1; }
 
 sub=$1; shift
 case $sub in
     pending) cmd_pending "$@" ;;
     run)     cmd_run "$@" ;;
+    answer)  cmd_answer "$@" ;;
     -h)      usage ;;
     *)       usage >&2; exit 1 ;;
 esac

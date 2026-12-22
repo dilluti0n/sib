@@ -162,6 +162,12 @@ assert_eq "call_once" \
     "$(sib rev-jsonl HEAD | jq -r 'select(.type == "function_call_output") | .call_id')" \
     "sib ask runs only the calls of the latest response"
 
+assert_json_eq '{"type":"function_call_output","call_id":"c","content":"cancelled"}' \
+    "$(echo '{"type":"function_call","call_id":"c","name":"x","content":"{}"}' | sib tool answer cancelled)" \
+    "tool answer gives a call the output given"
+expect_input_fail "tool answer rejects what is not a call" '{"type":"message","content":"x"}' \
+    sib tool answer x
+
 # A tool moves HEAD away, as another sib ask would
 cat >"$SIB_DIR/tools/move_head" <<'EOF'
 #!/usr/bin/env bash
