@@ -27,9 +27,9 @@ webd=$!
 trap 'status=$?; set +e; kill $webd 2>/dev/null; (exit $status); cleanup' EXIT
 curl -s --retry 10 --retry-connrefused --retry-delay 1 -o /dev/null "$url/"
 
-assert_contains "$(curl -sS "$url/")" '/c/&lt;chain&gt;' 'the index shows the usage'
+assert_contains "$(curl -sS "$url/")" '<form action="/">' 'the index is a form to start'
 
-html=$(curl -sS "$url/c/$tip")
+html=$(curl -sS "$url/?r=$tip")
 assert_contains "$html" "id=\"$root\">" 'every trace has an anchor'
 assert_contains "$html" "<div class=\"trace user\" id=\"$root\">" 'marks who wrote a message'
 text=$(sed 's/<[^>]*>//g' <<<"$html")
@@ -42,29 +42,30 @@ assert_contains "$html" '<strong>later</strong> &lt;file&gt;' 'renders an answer
 assert_contains "$html" '1~2, 3~4' 'keeps tildes'
 assert_contains "$html" '<td>b</td>' 'renders a table'
 assert_not_contains "$html" 'javascript:' 'drops a javascript: link'
-assert_eq "$html" "$(curl -sS "$url/c/topic/a")" 'takes a name too'
+assert_eq "$html" "$(curl -sS "$url/?r=topic/a")" 'takes a name too'
 
 assert_contains "$html" "<details class=\"trace\" id=\"$call\">" 'folds a call'
 assert_contains "$html" "<div class=\"trace assistant\" id=\"$tip\">" 'does not fold a message'
 
-html=$(curl -sS "$url/c/$root..topic/a")
+html=$(curl -sS "$url/?r=$root..topic/a")
 assert_not_contains "$html" "id=\"$root\">" 'takes a range'
 assert_contains "$html" "id=\"$tip\">" 'a range ends at its tip'
 
 # The display, the new id and the errors, one after another
 head=$(sib rev-parse HEAD 2>&1 || :)
-answer=$(curl -sS --data-binary 'more' "$url/c/$tip" | tr '\0' '\n')
+answer=$(curl -sS --data-binary 'more' "$url/?r=$tip" | tr '\0' '\n')
 new=$(sed -n 's/^id //p' <<<"$answer")
 assert_eq $'mock assistant\n\nid '"$new" "$answer" 'ask streams the display, then gives the id'
 assert_eq "$tip" "$(sib rev-parse "$new~2")" 'ask continues the chain'
-assert_contains "$(curl -sS "$url/c/$tip..$new")" 'mock assistant' 'the range has the new turns'
+assert_contains "$(curl -sS "$url/?r=$tip..$new")" 'mock assistant' 'the range has the new turns'
 assert_eq "$head" "$(sib rev-parse HEAD 2>&1 || :)" 'ask leaves HEAD alone'
-answer=$(curl -sS --data-binary 'new' "$url/c/" | tr '\0' '\n')
+answer=$(curl -sS --data-binary 'new' "$url/" | tr '\0' '\n')
 assert_eq 2 "$(commit_count "$(sed -n 's/^id //p' <<<"$answer")")" 'ask with no parent starts a conversation'
-again=$(curl -sS -X POST "$url/c/$new" | tr '\0' '\n' | sed -n 's/^id //p')
+again=$(curl -sS -X POST "$url/?r=$new" | tr '\0' '\n' | sed -n 's/^id //p')
 assert_eq "$new" "$(sib rev-parse "$again~1")" 'an empty question sends the chain again'
-blank=$(curl -sS --data-binary ' ' "$url/c/$new" | tr '\0' '\n' | sed -n 's/^id //p')
+blank=$(curl -sS --data-binary ' ' "$url/?r=$new" | tr '\0' '\n' | sed -n 's/^id //p')
 assert_eq ' ' "$(sib show "$blank~1:content")" 'a blank question is sent as it is'
-assert_contains "$(curl -sS --data-binary x "$url/c/nothing" | tr '\0' '\n')" 'bad parent' 'ask reports an error'
+assert_contains "$(curl -sS --data-binary x "$url/?r=$root..$tip" | tr '\0' '\n')" 'bad parent' 'ask takes no range'
+assert_contains "$(curl -sS --data-binary x "$url/?r=nothing" | tr '\0' '\n')" 'bad parent' 'ask reports an error'
 
 test_done

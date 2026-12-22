@@ -51,13 +51,7 @@ form > button { display: block; margin: .3em 0 0 auto; font: inherit; }
 <body>
 {{end}}
 
-{{define "index"}}{{template "top"}}<pre>
-/c/&lt;chain&gt;     a conversation up to &lt;chain&gt;, a hash or a saved name
-/c/&lt;a&gt;..&lt;b&gt;    only what follows &lt;a&gt;, up to &lt;b&gt;
-
-Add #&lt;hash&gt; to link to one turn.
-</pre>
-{{template "ask" ""}}</body>
+{{define "index"}}{{template "top"}}{{template "ask" ""}}</body>
 </html>
 {{end}}
 
@@ -66,10 +60,10 @@ Add #&lt;hash&gt; to link to one turn.
 {{index .Trace $body}}</pre>
 {{end}}<div class="meta">
 {{- range $key, $value := .Trace}}{{if ne $key $body}}<span title="{{$key}}: {{$value}}">{{shortify $value}}</span> {{end}}{{end -}}
-<a class="hash" href="/c/{{.Hash}}">{{slice .Hash 0 12}}</a></div>
+<a class="hash" href="/?r={{.Hash}}">{{slice .Hash 0 12}}</a></div>
 {{end}}
 
-{{define "ask"}}<form action="/c/{{.}}">
+{{define "ask"}}<form action="/{{with .}}?r={{.}}{{end}}">
 <textarea placeholder="Enter to {{if .}}(re){{end}}send, Shift+Enter for a new line"></textarea>
 <button>send</button>
 </form>
@@ -98,7 +92,8 @@ function show(cls, text) {
 // Without a question, send the chain as it is
 async function ask(question) {
 	// There is no chain to send again
-	if (!question && form.getAttribute("action") === "/c/") return;
+	let tip = new URL(form.action).searchParams.get("r") ?? "";
+	if (!question && !tip) return;
 	// The last error is stale once one asks again
 	document.querySelectorAll(".error").forEach((div) => div.remove());
 	const turn = question ? show("user", question) : null;
@@ -109,16 +104,15 @@ async function ask(question) {
 
 	// Each id sib ask gives puts the turns up to it in place of the raw
 	// stream so far
-	let tip = form.getAttribute("action").slice("/c/".length);
 	let error = "";
 	const step = async (id) => {
-		const html = await (await fetch("/c/" + (tip && tip + "..") + id)).text();
+		const html = await (await fetch("/?r=" + (tip && tip + "..") + id)).text();
 		const doc = new DOMParser().parseFromString(html, "text/html");
 		live.before(...doc.querySelectorAll(".trace"));
 		turn?.remove();
 		tip = id;
-		form.setAttribute("action", "/c/" + tip);
-		history.pushState(null, "", "/c/" + tip);
+		form.setAttribute("action", "/?r=" + tip);
+		history.pushState(null, "", "/?r=" + tip);
 		live.remove();
 		live = show("live", "");
 	};

@@ -121,7 +121,7 @@ func ask(w http.ResponseWriter, r *http.Request) {
 	// The server cannot read the body once it has started to answer
 	input, _ := io.ReadAll(r.Body)
 	args := []string{"ask", "-K", "-i", "3"}
-	if parent := r.PathValue("parent"); parent == "" {
+	if parent := r.URL.Query().Get("r"); parent == "" {
 		args = append(args, "-n")
 	} else if args = append(args, "-p", parent); len(input) == 0 {
 		// Nobody means to send an empty message; send the chain as it
@@ -162,11 +162,15 @@ func main() {
 	addr := flag.String("l", "127.0.0.1:8042", "listen on `address`")
 	flag.Parse()
 
+	// ?r= takes a <range>, which sib log takes; sib ask -p takes only a
+	// <chain-ish>, and refuses the rest
 	http.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		page.ExecuteTemplate(w, "index", nil)
-	})
-	http.HandleFunc("GET /c/{range...}", func(w http.ResponseWriter, r *http.Request) {
-		cmd := exec.Command("sib", "log", "--json", r.PathValue("range"))
+		rng := r.URL.Query().Get("r")
+		if rng == "" {
+			page.ExecuteTemplate(w, "index", nil)
+			return
+		}
+		cmd := exec.Command("sib", "log", "--json", rng)
 		cmd.Stderr = os.Stderr
 		out, err := cmd.Output()
 		if err != nil {
@@ -177,6 +181,6 @@ func main() {
 		json.Unmarshal(out, &nodes)
 		page.ExecuteTemplate(w, "chain", nodes)
 	})
-	http.HandleFunc("POST /c/{parent...}", ask)
+	http.HandleFunc("POST /{$}", ask)
 	log.Fatal(http.ListenAndServe(*addr, nil))
 }
