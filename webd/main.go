@@ -13,7 +13,14 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
+
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/extension"
+	"github.com/yuin/goldmark/parser"
+	"github.com/yuin/goldmark/renderer/html"
+	"github.com/yuin/goldmark/util"
 )
 
 //go:embed page.html
@@ -42,6 +49,31 @@ func (n node) Body() string {
 		return "summary"
 	}
 	return "content"
+}
+
+// Show raw HTML as text; goldmark drops it by default
+var markdown = goldmark.New(
+	goldmark.WithParser(parser.NewParser(
+		parser.WithBlockParsers(without(parser.DefaultBlockParsers(), parser.NewHTMLBlockParser())...),
+		parser.WithInlineParsers(without(parser.DefaultInlineParsers(), parser.NewRawHTMLParser())...),
+		parser.WithParagraphTransformers(parser.DefaultParagraphTransformers()...),
+	)),
+	// Not all of GFM: its strikethrough takes the ~ of 1~2 and 3~4
+	goldmark.WithExtensions(extension.Table, extension.Linkify),
+	goldmark.WithRendererOptions(html.WithHardWraps()),
+)
+
+func without(list []util.PrioritizedValue, v any) []util.PrioritizedValue {
+	return slices.DeleteFunc(list, func(p util.PrioritizedValue) bool { return p.Value == v })
+}
+
+func (n node) Markdown() template.HTML {
+	if n.Trace["role"] != "assistant" && n.Trace["type"] != "reasoning" {
+		return ""
+	}
+	var b strings.Builder
+	markdown.Convert([]byte(n.Trace[n.Body()]), &b)
+	return template.HTML(b.String())
 }
 
 // part is a message, or the steps between two messages.

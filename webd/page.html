@@ -5,7 +5,35 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>sibwebd</title>
 <style>
+/* The browser picks text and page colors; these are translucent to suit both */
+:root { color-scheme: light dark; --line: #8886; --shade: #8882; }
+body { max-width: 50rem; margin: 0 auto; padding: 1rem; font-family: monospace; line-height: 1.4; word-break: keep-all; }
+pre, code { font: inherit; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.trace, details { margin: 1.5em 0; }
+.trace pre { margin: 0; }
+.user pre { padding: .5em; background: var(--shade); }
+.text { overflow-wrap: anywhere; }
+.text > :first-child { margin-top: 0; }
+.text > :last-child { margin-bottom: 0; }
+.text p, .text ul, .text ol, .text table, .text pre, .text blockquote { margin: .6em 0; }
+.text h1, .text h2, .text h3, .text h4, .text h5, .text h6 { margin: 1.2em 0 .4em; font-size: 1em; font-weight: 600; }
+.text ul, .text ol { padding-left: 1.6em; }
+.text li { margin: .2em 0; }
+.text code { padding: .15em .35em; background: var(--shade); border-radius: 4px; }
+.text pre { padding: .8em 1em; white-space: pre; overflow-x: auto; background: var(--shade); border-radius: 6px; }
+.text pre code { padding: 0; background: none; }
+.text table { display: block; overflow-x: auto; overflow-wrap: break-word; border-collapse: collapse; }
+.text th, .text td { border: 1px solid var(--line); padding: .35em .8em; }
+.text blockquote { padding-left: 1em; border-left: 3px solid var(--line); }
+.text hr { border: 0; border-top: 1px solid var(--line); }
+.meta { margin: .3em 0; }
+body > .trace > .meta { text-align: right; }
+.meta, summary { opacity: .6; }
+.hash { color: inherit; text-decoration: none; }
+.hash:hover, .hash:focus { text-decoration: underline; }
+summary { cursor: pointer; }
+details[open] { padding-left: 1em; border-left: 1px solid var(--line); }
 </style>
 </head>
 <body>
@@ -21,16 +49,25 @@ Add #&lt;hash&gt; to link to one turn.
 </html>
 {{end}}
 
-{{define "trace"}}{{$body := .Body}}<hr>
-<pre id="{{.Hash}}">
-<a href="/c/{{.Hash}}">{{slice .Hash 0 12}}</a>
-{{- range $key, $value := .Trace}}{{if ne $key $body}} <span title="{{$key}}: {{$value}}">{{shortify $value}}</span>{{end}}{{end}}
-{{index .Trace $body}}</pre>
-{{end}}
+{{define "hash"}}<a class="hash" href="/c/{{.Hash}}">{{slice .Hash 0 12}}</a>{{end}}
 
-{{define "chain"}}{{template "top"}}{{range .}}{{with .Message}}{{template "trace" .}}{{end -}}
+{{define "meta"}}{{$body := .Body}}
+{{- range $key, $value := .Trace}}{{if ne $key $body}} <span title="{{$key}}: {{$value}}">{{shortify $value}}</span>{{end}}{{end}}{{end}}
+
+{{define "body"}}{{with .Markdown}}<div class="text">{{.}}</div>
+{{else}}<pre>
+{{index .Trace .Body}}</pre>
+{{end}}{{end}}
+
+{{define "chain"}}{{template "top"}}{{range .}}{{with .Message}}<div class="trace {{.Trace.role}}" id="{{.Hash}}">
+{{template "body" .}}<div class="meta">{{template "meta" .}} {{template "hash" .}}</div>
+</div>
+{{end -}}
 {{with .Steps}}<details><summary>{{len .}} step{{if gt (len .) 1}}s{{end}}</summary>
-{{range .}}{{template "trace" .}}{{end}}</details>
+{{range .}}<div class="trace" id="{{.Hash}}">
+<div class="meta">{{template "hash" .}}{{template "meta" .}}</div>
+{{template "body" .}}</div>
+{{end}}</details>
 {{end}}{{end}}</body>
 </html>
 {{end}}

@@ -12,8 +12,8 @@ sib init 2>/dev/null
 tip=$(printf '%s\n' \
     '{"role":"user","content":"a\n<b>"}' \
     '{"type":"reasoning","summary":"why it is longer than the header"}' \
-    '{"type":"function_call","name":"f","x:key":"a value longer than the header","content":"{}"}' \
-    '{"type":"message","role":"assistant","content":"later"}' | sib chain-jsonl)
+    '{"type":"function_call","name":"f","x:key":"a value longer than the header","content":"# {}"}' \
+    '{"type":"message","role":"assistant","content":"**later** <file> [x](javascript:alert(1)) 1~2, 3~4\n\n|a|\n|-|\n|b|"}' | sib chain-jsonl)
 root=$(sib rev-parse "$tip~3")
 call=$(sib rev-parse "$tip~1")
 why=$(sib rev-parse "$tip~2")
@@ -29,21 +29,26 @@ curl -s --retry 10 --retry-connrefused --retry-delay 1 -o /dev/null "$url/"
 assert_contains "$(curl -sS "$url/")" '/c/&lt;chain&gt;' 'the index shows the usage'
 
 html=$(curl -sS "$url/c/$tip")
-assert_contains "$html" "<pre id=\"$root\">" 'every trace has an anchor'
+assert_contains "$html" "id=\"$root\">" 'every trace has an anchor'
+assert_contains "$html" "<div class=\"trace user\" id=\"$root\">" 'marks who wrote a message'
 text=$(sed 's/<[^>]*>//g' <<<"$html")
-assert_contains "$text" "${root:0:12} user"$'\na\n&lt;b&gt;' 'shows a header line, then content'
-assert_contains "$text" "${call:0:12} f function_call a value ..."$'\n{}' 'cuts a long value'
+assert_contains "$text" $'\na\n&lt;b&gt;\n'" user ${root:0:12}" 'shows a message, then its metadata'
+assert_contains "$text" "${call:0:12} f function_call a value ..."$'\n\n# {}' 'cuts a long value'
 assert_contains "$text" "${why:0:12} reasoning"$'\nwhy it is longer than the header' \
     'shows a summary as text if there is no content'
+assert_contains "$html" '<strong>later</strong> &lt;file&gt;' 'renders an answer, but not HTML in it'
+assert_contains "$html" '1~2, 3~4' 'keeps tildes'
+assert_contains "$html" '<td>b</td>' 'renders a table'
+assert_not_contains "$html" 'javascript:' 'drops a javascript: link'
 assert_eq "$html" "$(curl -sS "$url/c/topic/a")" 'takes a name too'
 
 folded=$(sed -n '/<details>/,/<\/details>/p' <<<"$html")
 assert_contains "$folded" '<summary>2 steps</summary>' 'folds what is between two messages'
-assert_contains "$folded" "<pre id=\"$call\">" 'keeps a call in the fold'
-assert_not_contains "$folded" "<pre id=\"$tip\">" 'does not fold a message'
+assert_contains "$folded" "id=\"$call\">" 'keeps a call in the fold'
+assert_not_contains "$folded" "id=\"$tip\">" 'does not fold a message'
 
 html=$(curl -sS "$url/c/$root..topic/a")
-assert_not_contains "$html" "<pre id=\"$root\">" 'takes a range'
-assert_contains "$html" "<pre id=\"$tip\">" 'a range ends at its tip'
+assert_not_contains "$html" "id=\"$root\">" 'takes a range'
+assert_contains "$html" "id=\"$tip\">" 'a range ends at its tip'
 
 test_done

@@ -15,7 +15,7 @@ RST2MAN = $(shell command -v rst2man 2>/dev/null)
 MAN_SRC = $(patsubst %.rst,%,$(wildcard Documentation/*.[1-9].rst))
 # A tarball ships the built pages without their .rst
 MAN = $(sort ${MAN_SRC} $(wildcard Documentation/*.[1-9]))
-WEBD_SRC = $(wildcard webd/*.go webd/*.html) webd/go.mod
+WEBD_SRC = $(wildcard webd/*.go webd/*.html) webd/go.mod webd/go.sum
 
 all: sibwebd $(if ${RST2MAN},doc)
 

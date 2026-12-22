@@ -32,7 +32,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version: stable
-          cache-dependency-path: webd/go.mod
+          cache-dependency-path: webd/go.sum
 
       - run: git --version && make -k test
         env:
@@ -56,7 +56,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version: stable
-          cache-dependency-path: webd/go.mod
+          cache-dependency-path: webd/go.sum
 
       - run: bash --version && make -k test
 
@@ -88,7 +88,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version: stable
-          cache-dependency-path: webd/go.mod
+          cache-dependency-path: webd/go.sum
 
       - name: Prepare the source tree
         run: |
