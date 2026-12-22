@@ -60,6 +60,24 @@ assert_eq $'thinking\n\nhi\nfunction_call: get_weather({"city":"Seoul"})' \
     "$(plm_send_display "$TMPDIR_ROOT/stream.http")" \
     "plm-send shows function calls in a stream"
 
+raw_rs_item='{"type":"reasoning","summary":[],"content":[{"type":"reasoning_text","text":"thinking"}]}'
+
+# llama.cpp streams raw reasoning without a reasoning_text.done event
+# and finishes every item only at the end
+{
+    sse_http sse response.reasoning_text.delta '"delta":"thin"'
+    sse response.reasoning_text.delta '"delta":"king"'
+    sse response.output_text.delta '"delta":"hi"'
+    sse response.output_item.done "\"item\":$msg_item"
+    sse response.output_text.done
+    sse response.output_item.done "\"item\":$raw_rs_item"
+    sse response.completed '"response":{"id":"r1","output":[]}'
+} >"$TMPDIR_ROOT/raw-reasoning.http"
+
+assert_eq $'thinking\n\nhi' \
+    "$(plm_send_display "$TMPDIR_ROOT/raw-reasoning.http")" \
+    "plm-send shows raw reasoning in a stream"
+
 plm_send() {
     FAKE_CURL_RESPONSE=$1 PATH="$FAKE_BIN:$PATH" PLM_ENDPOINT=http://fake.invalid \
         "$SOURCE_DIR/plm-send" </dev/null 3>/dev/null
@@ -114,6 +132,15 @@ expect_fail "plm-send fails when the stream ends early" \
 assert_eq $'thinking\n\nhi\nfunction_call: get_weather({"city":"Seoul"})' \
     "$(plm_send_display "$TMPDIR_ROOT/json.http")" \
     "plm-send shows function calls in a JSON response"
+
+{
+    printf 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n'
+    printf '{"output":[%s,%s]}\n' "$raw_rs_item" "$msg_item"
+} >"$TMPDIR_ROOT/raw-json.http"
+
+assert_eq $'thinking\n\nhi' \
+    "$(plm_send_display "$TMPDIR_ROOT/raw-json.http")" \
+    "plm-send shows raw reasoning in a JSON response"
 
 # An unterminated OSC from the model would eat the terminal output after it
 {

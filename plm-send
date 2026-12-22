@@ -20,21 +20,33 @@ trap 'rm -rf "$tmp"' EXIT
 # drain the rest so the response still lands.
 plm-http -D "$tmp/headers" | tee "$tmp/body" |
     sed -u 's/\r$//; /^data:/!d; s/^data: \{0,1\}//' | {
-    jq --unbuffered -Rrj --arg debug "${PLM_DEBUG:-}" "$vis_jq""fromjson? |
-        (if .type == \"response.output_text.delta\" then .delta // empty
-        elif .type == \"response.output_text.done\" then \"\\n\"
-        elif .type == \"response.reasoning_summary_text.delta\" then .delta // empty
-        elif .type == \"response.reasoning_summary_text.done\" then \"\\n\\n\"
-        elif .type == \"response.output_item.done\" then
-            .item | select(.type == \"function_call\") | $fc_line + \"\\n\"
-        elif \$debug != \"\" then \"event: \\(.type)\\ndata: \\(tojson)\\n\"
-        else empty end) | vis" >&3 || cat >/dev/null; } || exit 1
+    # Raw reasoning (local models) has no done event before the next
+    # item in llama.cpp; separate it from whatever is shown next
+    jq --unbuffered -nRrj --arg debug "${PLM_DEBUG:-}" "$vis_jq"'
+        def show:
+            if .type == "response.output_text.delta" then .delta // empty
+            elif .type == "response.output_text.done" then "\n"
+            elif .type == "response.reasoning_summary_text.delta" then .delta // empty
+            elif .type == "response.reasoning_summary_text.done" then "\n\n"
+            elif .type == "response.reasoning_text.delta" then .delta // empty
+            elif .type == "response.output_item.done" then
+                .item | select(.type == "function_call") | '"$fc_line"' + "\n"
+            elif $debug != "" then "event: \(.type)\ndata: \(tojson)\n"
+            else empty end;
+        foreach (inputs | fromjson?) as $e ({raw: false};
+            ([$e | show] | join("")) as $o
+            | if $e.type == "response.reasoning_text.delta" then {raw: true, out: $o}
+              elif .raw and $o != "" then {raw: false, out: ("\n\n" + $o)}
+              else {raw, out: $o} end;
+            .out | select(. != "")) | vis' >&3 || cat >/dev/null; } || exit 1
 
 if grep -qi '^content-type: *application/json' "$tmp/headers"; then
     res=$(<"$tmp/body")
     printf '%s\n' "$res"
     jq -r "$vis_jq"".output[]? |
-           (if .type == \"reasoning\" then (.summary[]? | .text + \"\\n\")
+           (if .type == \"reasoning\" then
+                (.summary[]?, (.content[]? | select(.type == \"reasoning_text\"))
+                 | .text + \"\\n\")
            elif .type == \"message\" then .content[0].text
            elif .type == \"function_call\" then $fc_line
            else empty end) | vis" <<<"$res" >&3
