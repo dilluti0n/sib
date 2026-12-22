@@ -14,8 +14,7 @@ die() {
 
 usage() {
     cat <<EOF
-usage: ${NAME} [-nKrcjh] [-i <fd>] [-p <chain-ish>] [-e <endpoint>] [-m <model>]
-  -e     API <endpoint> (PLM_ENDPOINT)
+usage: ${NAME} [-nKrcjh] [-i <fd>] [-p <chain-ish>] [-m <model>]
   -m     Model name (PLM_MODEL)
   -p     Parent <chain-ish> to chain on (default HEAD)
   -n     Start new conversation
@@ -36,10 +35,9 @@ EOF
 }
 
 parent=HEAD resend= only_chain= noderef= input_format=text no_update= id_fd=
-while getopts he:m:p:nKrcji: o; do
+while getopts hm:p:nKrcji: o; do
     case $o in
         h) usage; exit 0 ;;
-        e) export PLM_ENDPOINT="$OPTARG" ;;
         m) export PLM_MODEL="$OPTARG" ;;
         p) parent="$OPTARG" ;;
         n) parent= ;;
@@ -58,6 +56,11 @@ shift $((OPTIND - 1))
 [[ $# -eq 0 ]] || { usage >&2; exit 1; }
 
 [[ -z $resend || $input_format == text ]] || die '-r and -j cannot be used together'
+
+if [[ -z $only_chain && -z ${SIB_API_CMD:-} ]]; then
+    [[ -n $SIB_VENDOR ]] || die 'no vendor; set sib.vendor'
+    die "no API command; set vendor.$SIB_VENDOR.apiCmd"
+fi
 
 # Where this run found HEAD; empty if unborn. HEAD moves only from
 # where this run left it, so it never overwrites another sib ask.

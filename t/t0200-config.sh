@@ -15,10 +15,8 @@ assert_eq "value with spaces" \
     "$(sib config get sib.robustness.value)" \
     "config preserves arguments containing spaces"
 
-# Without sib.vendor, sib.{endpoint,model} are used
-sib config unset sib.vendor
-sib config set sib.model configured-core-model
-sib config set sib.endpoint https://configured.example.invalid/v1
+sib config set vendor.openai.model configured-core-model
+sib config set vendor.openai.endpoint https://configured.example.invalid/v1
 
 cat >"$RUNTIME/sib-core-probe" <<'EOF'
 #!/usr/bin/env bash
@@ -64,7 +62,7 @@ assert_contains "$probe_output" \
     "PLM_ENDPOINT environment value overrides configuration"
 
 #
-# sib.vendor names a vendor.<name> section over sib.{endpoint,model}
+# sib.vendor names a vendor.<name> section
 #
 
 sib config set vendor.cyberdyne.endpoint https://cyberdyne.example.invalid/v1
@@ -109,8 +107,8 @@ assert_eq 'pass show cyberdyne' "$(sib header-probe)" \
 
 sib config unset vendor.cyberdyne.model
 
-assert_contains "$(sib core-probe)" 'model=configured-core-model' \
-    "a vendor without a model falls back to sib.model"
+assert_contains "$(sib core-probe)" $'model=\nendpoint=' \
+    "a vendor without a model does not take one from elsewhere"
 
 #
 # A sib-<name> executable must not override a built-in cmd_<name>.

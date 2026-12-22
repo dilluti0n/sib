@@ -36,6 +36,9 @@ head_before_reinit=$(sib git rev-parse HEAD)
 assert_contains "$status" $'Vendor:   openai\nEndpoint: https://api.openai.com/v1/responses\nModel:    gpt-6-luna' \
     "fresh store uses the openai vendor"
 
+assert_eq 'sib plm openai' "$(sib config get vendor.openai.apiCmd)" \
+    "fresh store sets the API command"
+
 config_before_reinit=$(sib config list)
 
 sib init >/dev/null 2>&1
