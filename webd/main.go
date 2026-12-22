@@ -5,17 +5,21 @@
 package main
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
 	"flag"
 	"html/template"
+	"io"
 	"log"
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
 	"slices"
 	"strings"
-	"sync"
+	"syscall"
+	"time"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/extension"
@@ -58,8 +62,12 @@ func (n node) Body() string {
 
 // Preview is the start of the body in one line.
 func (n node) Preview() string {
-	r := []rune(strings.Join(strings.Fields(n.Trace[n.Body()]), " "))
-	return string(r[:min(len(r), 200)])
+	return oneLine(n.Trace[n.Body()], 200)
+}
+
+func oneLine(s string, n int) string {
+	r := []rune(strings.Join(strings.Fields(s), " "))
+	return string(r[:min(len(r), n)])
 }
 
 // Show raw HTML as text; goldmark drops it by default
@@ -87,33 +95,33 @@ func (n node) Markdown() template.HTML {
 	return template.HTML(b.String())
 }
 
-// stream sends each write to the browser at once. Two goroutines write
-// to it.
-type stream struct {
-	sync.Mutex
-	w http.ResponseWriter
+type view struct {
+	Nodes []node
+	Job   *job
+	Jobs  []*job
 }
 
-func (s *stream) Write(p []byte) (int, error) {
-	s.Lock()
-	defer s.Unlock()
-	n, err := s.w.Write(p)
-	s.w.(http.Flusher).Flush()
-	return n, err
+func (v view) Tip() string {
+	if len(v.Nodes) == 0 {
+		return ""
+	}
+	return v.Nodes[len(v.Nodes)-1].Hash
 }
 
-func main() {
-	addr := flag.String("l", "127.0.0.1:8042", "listen on `address`")
-	flag.Parse()
-
+func show(w http.ResponseWriter, r *http.Request) {
+	var v view
 	// ?r= takes a <range>, which sib log takes; sib ask -p takes only a
 	// <chain-ish>, and refuses the rest
-	http.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		rng := r.URL.Query().Get("r")
-		if rng == "" {
-			page.ExecuteTemplate(w, "index", nil)
+	rng := r.URL.Query().Get("r")
+	if id := r.URL.Query().Get("job"); id != "" {
+		if v.Job = findJob(id); v.Job == nil {
+			// Long finished, or of a server before this one
+			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
 		}
+		rng = v.Job.Parent
+	}
+	if rng != "" {
 		cmd := exec.Command("sib", "log", "--json", rng)
 		cmd.Stderr = os.Stderr
 		out, err := cmd.Output()
@@ -121,10 +129,50 @@ func main() {
 			http.Error(w, "sib log failed", http.StatusInternalServerError)
 			return
 		}
-		var nodes []node
-		json.Unmarshal(out, &nodes)
-		page.ExecuteTemplate(w, "chain", nodes)
+		json.Unmarshal(out, &v.Nodes)
+	} else if v.Job == nil {
+		v.Jobs = listJobs()
+	}
+	page.ExecuteTemplate(w, "page", v)
+}
+
+func main() {
+	addr := flag.String("l", "127.0.0.1:8042", "listen on `address`")
+	flag.Parse()
+
+	http.HandleFunc("GET /{$}", show)
+	// Answers with the id of the job
+	http.HandleFunc("POST /{$}", func(w http.ResponseWriter, r *http.Request) {
+		question, err := io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		io.WriteString(w, startJob(r.URL.Query().Get("r"), string(question)).ID)
 	})
-	http.HandleFunc("POST /{$}", ask)
-	log.Fatal(http.ListenAndServe(*addr, nil))
+	http.HandleFunc("GET /job/{id}", follow)
+	http.HandleFunc("POST /job/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
+		j := findJob(r.PathValue("id"))
+		if j == nil {
+			http.NotFound(w, r)
+			return
+		}
+		j.cancel()
+	})
+
+	// In groups of their own, the jobs do not get the Ctrl+C
+	stop, _ := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	go func() {
+		log.Fatal(http.ListenAndServe(*addr, nil))
+	}()
+	<-stop.Done()
+	list := listJobs()
+	for _, j := range list {
+		j.cancel()
+	}
+	for _, j := range list {
+		for j.Running() {
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
 }

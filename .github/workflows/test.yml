@@ -19,7 +19,10 @@ jobs:
         # Old git releases, which ubuntu-latest does not cover
         image: ['debian:bookworm', 'ubuntu:24.04']
     runs-on: ubuntu-latest
-    container: ${{ matrix.image }}
+    container:
+      image: ${{ matrix.image }}
+      # An init to reap orphans on t0800
+      options: --init
     steps:
       - name: Install dependencies
         run: |

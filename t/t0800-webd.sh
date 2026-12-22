@@ -51,21 +51,80 @@ html=$(curl -sS "$url/?r=$root..topic/a")
 assert_not_contains "$html" "id=\"$root\">" 'takes a range'
 assert_contains "$html" "id=\"$tip\">" 'a range ends at its tip'
 
+# Print the events of a job: the display as it is, others as "<name> <data>"
+events() {
+    curl -sS "$url/job/$1" | awk '
+        /^event: / { name = substr($0, 8) }
+        /^data: / { print name "\t" substr($0, 7) }
+        /^$/ { name = "" }' | jq -Rrj 'split("\t") as [$name, $data] | $data | fromjson
+        | if $name == "" then . else "\($name) \(.)\n" end'
+}
+
+# Ask with curl arguments, and print the events of the job
+ask() {
+    events "$(curl -sS "$@")"
+}
+
 # The display, the new id and the errors, one after another
 head=$(sib rev-parse HEAD 2>&1 || :)
-answer=$(curl -sS --data-binary 'more' "$url/?r=$tip" | tr '\0' '\n')
-new=$(sed -n 's/^id //p' <<<"$answer")
-assert_eq $'mock assistant\n\nid '"$new" "$answer" 'ask streams the display, then gives the id'
+answer=$(ask --data-binary 'more' "$url/?r=$tip")
+new=$(sed -n 's/^chain //p' <<<"$answer")
+assert_eq $'mock assistant\nchain '"$new"$'\ndone' "${answer% }" 'ask streams the display, then gives the id'
 assert_eq "$tip" "$(sib rev-parse "$new~2")" 'ask continues the chain'
 assert_contains "$(curl -sS "$url/?r=$tip..$new")" 'mock assistant' 'the range has the new turns'
 assert_eq "$head" "$(sib rev-parse HEAD 2>&1 || :)" 'ask leaves HEAD alone'
-answer=$(curl -sS --data-binary 'new' "$url/" | tr '\0' '\n')
-assert_eq 2 "$(commit_count "$(sed -n 's/^id //p' <<<"$answer")")" 'ask with no parent starts a conversation'
-again=$(curl -sS -X POST "$url/?r=$new" | tr '\0' '\n' | sed -n 's/^id //p')
+answer=$(ask --data-binary 'new' "$url/")
+assert_eq 2 "$(commit_count "$(sed -n 's/^chain //p' <<<"$answer")")" 'ask with no parent starts a conversation'
+again=$(ask -X POST "$url/?r=$new" | sed -n 's/^chain //p')
 assert_eq "$new" "$(sib rev-parse "$again~1")" 'an empty question sends the chain again'
-blank=$(curl -sS --data-binary ' ' "$url/?r=$new" | tr '\0' '\n' | sed -n 's/^id //p')
+blank=$(ask --data-binary ' ' "$url/?r=$new" | sed -n 's/^chain //p')
 assert_eq ' ' "$(sib show "$blank~1:content")" 'a blank question is sent as it is'
-assert_contains "$(curl -sS --data-binary x "$url/?r=$root..$tip" | tr '\0' '\n')" 'bad parent' 'ask takes no range'
-assert_contains "$(curl -sS --data-binary x "$url/?r=nothing" | tr '\0' '\n')" 'bad parent' 'ask reports an error'
+assert_contains "$(ask --data-binary x "$url/?r=$root..$tip")" 'bad parent' 'ask takes no range'
+assert_contains "$(ask --data-binary x "$url/?r=nothing")" 'bad parent' 'ask reports an error'
+
+
+# A job goes on without a reader, and can be read from its start or stopped
+wait_for() {
+    local i
+    for ((i = 0; i < 100; i++)); do
+        ! "$@" || return 0
+        sleep 0.1
+    done
+    fail "timed out: $*"
+}
+kill $webd
+wait $webd || :
+export GATE="$TMPDIR_ROOT/gate"
+MOCK_SEND_HOOK='echo $$ >"$GATE.pid"; while [ ! -e "$GATE" ]; do sleep 0.1; done' \
+    sibwebd -l "127.0.0.1:$port" &
+webd=$!
+curl -s --retry 10 --retry-connrefused --retry-delay 1 -o /dev/null "$url/"
+job=$(curl -sS --data-binary 'slow <q>' "$url/?r=$tip")
+wait_for test -s "$GATE.pid"
+curl -sS -m 0.3 "$url/job/$job" >/dev/null 2>&1 || :
+html=$(curl -sS "$url/")
+assert_contains "${html#*</form>}" "<a href=\"/?job=$job\"><b>running</b> slow &lt;q&gt;</a>" 'the index lists a running job below the form'
+html=$(curl -sS "$url/?job=$job")
+assert_contains "$html" "data-job=\"$job\" data-question=\"slow &lt;q&gt;\"" 'a page follows a job'
+assert_contains "$html" "id=\"$tip\">" 'from the chain it was asked on'
+touch "$GATE"
+answer=$(events "$job")
+assert_contains "$answer" $'mock assistant\nchain ' 'a job outlives its reader'
+assert_eq "$answer" "$(events "$job")" 'and is read again from its start'
+assert_contains "$(curl -sS "$url/")" "<a href=\"/?job=$job\">slow &lt;q&gt;</a>" 'the index still lists it once done'
+
+rm "$GATE" "$GATE.pid"
+job=$(curl -sS --data-binary 'stop' "$url/")
+wait_for test -s "$GATE.pid"
+curl -sS -X POST "$url/job/$job/cancel"
+assert_eq 'done ' "$(events "$job")" 'a stopped job ends with no error'
+expect_fail 'and leaves no process' kill -0 "$(cat "$GATE.pid")"
+
+rm "$GATE.pid"
+curl -sS -o /dev/null --data-binary 'quit' "$url/"
+wait_for test -s "$GATE.pid"
+kill $webd
+wait $webd || :
+expect_fail 'the jobs end with the server' kill -0 "$(cat "$GATE.pid")"
 
 test_done
