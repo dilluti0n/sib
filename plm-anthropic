@@ -8,13 +8,8 @@ set -euo pipefail
 # Displayed text may hold raw terminal sequences; escape them with vis
 vis_jq=$(<"$(dirname -- "${BASH_SOURCE[0]}")/vis.jq")$'\n'
 
-# Do not send credentials to the dispatcher's OpenAI fallback.
 : "${PLM_ENDPOINT:?set the Anthropic Messages endpoint}"
 : "${PLM_MODEL:?set the Anthropic model}"
-if [[ $PLM_ENDPOINT == https://api.openai.com/* ]]; then
-    echo 'set the Anthropic Messages endpoint before using sib plm anthropic' >&2
-    exit 1
-fi
 
 request() {
     local tools=null
