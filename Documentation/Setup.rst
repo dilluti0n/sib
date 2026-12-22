@@ -54,13 +54,14 @@ switch to it::
     sib config edit # Inspect and edit the defaults
     sib config set vendor.cyberdyne.endpoint https://api.cyberdyne.com/v1/responses
     sib config set vendor.cyberdyne.model skynet-101-arnold
+    sib config set vendor.cyberdyne.apiCmd 'sib plm openai'
     sib config set sib.vendor cyberdyne
 
 API backend
 -----------
 
-``sib ask`` runs a shell command for each model response. The default
-uses the OpenAI Responses API. To set the command for a vendor::
+``sib ask`` runs a shell command for each model response. Every vendor
+needs one; ``sib plm openai`` speaks the OpenAI Responses API::
 
     sib config set vendor.openai.apiCmd 'sib plm openai'
 

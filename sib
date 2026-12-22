@@ -7,8 +7,6 @@ set -o pipefail
 : "${SIB_DIR:=$HOME/.sib}"
 export SIB_DIR
 
-readonly DEFAULT_PLM_MODEL=gpt-6-luna
-readonly DEFAULT_PLM_ENDPOINT=https://api.openai.com/v1/responses
 readonly COMMIT_DATE='999999999 +0000'
 readonly KEY_RE='^[A-Za-z_][A-Za-z0-9._:-]*$'
 
@@ -41,8 +39,8 @@ cmd_init() {
 [sib]
         vendor = openai
 [vendor "openai"]
-        endpoint = $DEFAULT_PLM_ENDPOINT
-        model = $DEFAULT_PLM_MODEL
+        endpoint = https://api.openai.com/v1/responses
+        model = gpt-6-luna
         apiCmd = sib plm openai
 EOF
         echo "Initialized empty Sib store in $SIB_DIR" >&2
@@ -526,7 +524,7 @@ cmd_version() {
 
 export PATH="$script_dir:$PATH"
 
-# Priority: Env > config > Default; vendor.<sib.vendor>.* takes
+# Priority: Env > config; vendor.<sib.vendor>.* takes
 # priority over sib.{endpoint,model}
 : "${SIB_VENDOR:=$(cmd_config get sib.vendor 2>/dev/null)}"
 export SIB_VENDOR
@@ -539,16 +537,12 @@ if [[ -n $vendor ]]; then
 fi
 
 : "${PLM_MODEL:=$(cmd_config get sib.model 2>/dev/null)}"
-: "${PLM_MODEL:=$DEFAULT_PLM_MODEL}"
-
 : "${PLM_ENDPOINT:=$(cmd_config get sib.endpoint 2>/dev/null)}"
-: "${PLM_ENDPOINT:=$DEFAULT_PLM_ENDPOINT}"
 
 # Tools are sent only when configured or $SIB_DIR/tools/tools.json exists
 : "${PLM_TOOLS:=$(cmd_config get --type=path sib.tools 2>/dev/null)}"
 [[ -n $PLM_TOOLS || ! -f $SIB_DIR/tools/tools.json ]] || PLM_TOOLS=$SIB_DIR/tools/tools.json
 
-: "${SIB_API_CMD:=sib plm openai}"
 export PLM_MODEL PLM_ENDPOINT PLM_HEADER_CMD PLM_TOOLS SIB_API_CMD
 
 fn="cmd_${cmd//-/_}"

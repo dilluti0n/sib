@@ -59,6 +59,11 @@ shift $((OPTIND - 1))
 
 [[ -z $resend || $input_format == text ]] || die '-r and -j cannot be used together'
 
+if [[ -z $only_chain && -z ${SIB_API_CMD:-} ]]; then
+    [[ -n $SIB_VENDOR ]] || die 'no vendor; set sib.vendor'
+    die "no API command; set vendor.$SIB_VENDOR.apiCmd"
+fi
+
 # Where this run found HEAD; empty if unborn. HEAD moves only from
 # where this run left it, so it never overwrites another sib ask.
 if [[ -z $no_update ]]; then

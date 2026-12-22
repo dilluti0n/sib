@@ -12,9 +12,9 @@ vendor=$SIB_VENDOR
 
 printf 'Sib:      %s\n' "$SIB_DIR"
 [[ -z $vendor ]] || printf 'Vendor:   %s\n' "$vendor"
-printf 'Endpoint: %s\n' "$PLM_ENDPOINT"
-printf 'Model:    %s\n' "$PLM_MODEL"
-printf 'API cmd:  %s\n' "$SIB_API_CMD"
+printf 'Endpoint: %s\n' "${PLM_ENDPOINT:-(not set)}"
+printf 'Model:    %s\n' "${PLM_MODEL:-(not set)}"
+printf 'API cmd:  %s\n' "${SIB_API_CMD:-(not set)}"
 [[ -z ${PLM_TOOLS:-} ]] || printf 'Tools:    %s\n' "$PLM_TOOLS"
 
 printf '\n'

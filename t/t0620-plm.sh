@@ -34,6 +34,16 @@ expect_fail 'ask rejects partial output from a failed backend' sib ask -r
 assert_eq "$before" "$(head_hash)" 'a failed backend leaves HEAD alone'
 
 sib config set sib.vendor other
-assert_eq 'mock assistant' "$(sib ask -Kr)" 'another vendor defaults to sib plm openai'
+expect_fail 'ask fails without an API command' sib ask -r
+assert_contains "$(sib ask -r 2>&1 || :)" 'set vendor.other.apiCmd' \
+    'ask names the missing API command'
+assert_contains "$(SIB_API_CMD='' sib status)" \
+    $'Endpoint: (not set)\nModel:    (not set)\nAPI cmd:  (not set)' \
+    'status shows what is not set'
+printf 'later' | sib ask -c
+assert_eq later "$(sib show HEAD:content)" 'ask -c needs no API command'
+
+sib config unset sib.vendor
+assert_contains "$(sib ask -r 2>&1 || :)" 'set sib.vendor' 'ask reports a missing vendor'
 
 test_done
