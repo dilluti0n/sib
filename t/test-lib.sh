@@ -26,7 +26,7 @@ RUNTIME="$TMPDIR_ROOT/runtime"
 export SIB_DIR="$TMPDIR_ROOT/store"
 
 # Don't inherit the caller's backend or plm configuration
-unset SIB_API_CMD $(compgen -v PLM_ || true)
+unset SIB_API_CMD SIB_VENDOR $(compgen -v PLM_ || true)
 
 tests=0
 
