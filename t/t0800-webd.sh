@@ -23,7 +23,8 @@ port=$((20000 + RANDOM % 20000))
 url=http://127.0.0.1:$port
 sibwebd -l "127.0.0.1:$port" &
 webd=$!
-trap 'kill $webd 2>/dev/null || :; cleanup' EXIT
+# cleanup exits with the status it finds in $?
+trap 'status=$?; set +e; kill $webd 2>/dev/null; (exit $status); cleanup' EXIT
 curl -s --retry 10 --retry-connrefused --retry-delay 1 -o /dev/null "$url/"
 
 assert_contains "$(curl -sS "$url/")" '/c/&lt;chain&gt;' 'the index shows the usage'
