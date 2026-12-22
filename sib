@@ -524,8 +524,7 @@ cmd_version() {
 
 export PATH="$script_dir:$PATH"
 
-# Priority: Env > config; vendor.<sib.vendor>.* takes
-# priority over sib.{endpoint,model}
+# Environment takes priority over vendor.<sib.vendor>.*
 : "${SIB_VENDOR:=$(cmd_config get sib.vendor 2>/dev/null)}"
 export SIB_VENDOR
 vendor=$SIB_VENDOR
@@ -535,9 +534,6 @@ if [[ -n $vendor ]]; then
     : "${PLM_HEADER_CMD:=$(cmd_config get "vendor.$vendor.headerCmd" 2>/dev/null)}"
     : "${SIB_API_CMD:=$(cmd_config get "vendor.$vendor.apiCmd" 2>/dev/null)}"
 fi
-
-: "${PLM_MODEL:=$(cmd_config get sib.model 2>/dev/null)}"
-: "${PLM_ENDPOINT:=$(cmd_config get sib.endpoint 2>/dev/null)}"
 
 # Tools are sent only when configured or $SIB_DIR/tools/tools.json exists
 : "${PLM_TOOLS:=$(cmd_config get --type=path sib.tools 2>/dev/null)}"

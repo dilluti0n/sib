@@ -14,8 +14,7 @@ die() {
 
 usage() {
     cat <<EOF
-usage: ${NAME} [-nKrcjh] [-i <fd>] [-p <chain-ish>] [-e <endpoint>] [-m <model>]
-  -e     API <endpoint> (PLM_ENDPOINT)
+usage: ${NAME} [-nKrcjh] [-i <fd>] [-p <chain-ish>] [-m <model>]
   -m     Model name (PLM_MODEL)
   -p     Parent <chain-ish> to chain on (default HEAD)
   -n     Start new conversation
@@ -36,10 +35,9 @@ EOF
 }
 
 parent=HEAD resend= only_chain= noderef= input_format=text no_update= id_fd=
-while getopts he:m:p:nKrcji: o; do
+while getopts hm:p:nKrcji: o; do
     case $o in
         h) usage; exit 0 ;;
-        e) export PLM_ENDPOINT="$OPTARG" ;;
         m) export PLM_MODEL="$OPTARG" ;;
         p) parent="$OPTARG" ;;
         n) parent= ;;
