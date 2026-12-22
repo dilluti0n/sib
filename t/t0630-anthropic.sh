@@ -163,32 +163,29 @@ expect_fail 'rejects stream errors' sib plm anthropic < <(sib rev-jsonl HEAD)
 printf 'data: {"type":"message_start","message":{"model":"m"}}\n' >"$FIX/body"
 expect_fail 'rejects truncated streams' sib plm anthropic < <(sib rev-jsonl HEAD)
 
-# A refusal may come with no content, or cut an answer short. Chain only
-# the text given before it.
-refusal='{"type":"message_delta","delta":{"stop_reason":"refusal","stop_details":{"type":"refusal","explanation":"flagged"}}}'
+# Only a known stop reason ends a whole answer. A refusal may come with
+# no content, or cut a block short.
+stop() {
+    printf '{"type":"message_delta","delta":{"stop_reason":"%s","stop_details":%s}}' "$1" "${2:-null}"
+}
+refusal=$(stop refusal '{"type":"refusal","explanation":"flagged"}')
 start='{"type":"message_start","message":{"model":"m","content":[]}}'
+text='{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"part"}}'
+end='{"type":"content_block_stop","index":0}'
 head=$(sib rev-parse HEAD)
 printf 'data: %s\n' "$start" "$refusal" '{"type":"message_stop"}' >"$FIX/body"
 expect_fail 'rejects an empty refusal' sib ask -r
-assert_contains "$(sib ask -r 2>&1 || :)" 'refused: flagged' 'reports why the model refused'
-assert_eq "$head" "$(sib rev-parse HEAD)" 'an empty refusal leaves HEAD alone'
-
-tool='{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"c","name":"bash","input":{}}}'
-printf 'data: %s\n' "$start" "$tool" '{"type":"content_block_stop","index":1}' \
-    "$refusal" '{"type":"message_stop"}' >"$FIX/body"
-expect_fail 'never runs a refused tool call' sib ask -r
-
-# The text block is left open, and a complete tool call follows
-printf 'data: %s\n' "$start" \
-    '{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}' \
-    '{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"part"}}' \
-    "$tool" '{"type":"content_block_stop","index":1}' \
-    "$refusal" '{"type":"message_stop"}' >"$FIX/body"
-assert_contains "$(sib ask -r 2>&1 >/dev/null)" 'refused: flagged' \
-    'reports a refusal after partial text'
-assert_eq "$head" "$(sib rev-parse HEAD~1)" 'a partial refusal adds one trace'
-assert_eq '{"content":"part","role":"assistant","sib:model":"m","type":"message"}' \
-    "$(sib rev-jsonl HEAD | tail -n 1 | jq -Sc .)" 'chains only the text before a refusal'
+assert_contains "$(sib ask -r 2>&1 || :)" 'unexpected stop reason: refusal: flagged' \
+    'reports why the model refused'
+printf 'data: %s\n' "$start" "$text" "$refusal" '{"type":"message_stop"}' >"$FIX/body"
+expect_fail 'rejects a refusal after partial text' sib ask -r
+assert_contains "$(sib ask -r 2>&1 || :)" 'unexpected stop reason: refusal: flagged' \
+    'reports a refusal that leaves a block open'
+printf 'data: %s\n' "$start" "$text" "$end" "$(stop new_reason)" '{"type":"message_stop"}' >"$FIX/body"
+expect_fail 'rejects an unknown stop reason' sib ask -r
+printf 'data: %s\n' "$start" "$text" "$(stop end_turn)" '{"type":"message_stop"}' >"$FIX/body"
+expect_fail 'rejects a block left open' sib ask -r
+assert_eq "$head" "$(sib rev-parse HEAD)" 'a rejected response leaves HEAD alone'
 
 unset CTYPE
 printf '{"model":"m","stop_reason":"max_tokens","content":[{"type":"tool_use"}]}' >"$FIX/body"

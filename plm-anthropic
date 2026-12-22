@@ -91,10 +91,7 @@ assemble() {
                 .stop_reason = $e.delta.stop_reason | .stop_details = $e.delta.stop_details
             elif $e.type == "message_stop" then .done = true
             else . end)
-        # A refusal may cut a block short
-        | if .stop_reason == "refusal" then
-              .content += [.blocks[] | select(. != null)] | .blocks = [] else . end
-        | if .done and .model and .stop_reason and all(.blocks[]; . == null)
+        | if .done and .model and .stop_reason
           then . else error("incomplete Anthropic stream") end'
 }
 
@@ -103,15 +100,12 @@ response() {
         .model as $model | .stop_reason as $stop
         | if .error then error(.error.message)
           elif $model == null or $stop == null then error("missing model or stop reason")
-          elif $stop == "max_tokens" or $stop == "model_context_window_exceeded" then
-              error("incomplete response: \($stop)")
-          # Keep the text given before a refusal, but never run its tool calls
-          elif $stop == "refusal" then
-              .content |= map(select(if .type == "text" then .text | test("\\S")
-                  elif .type == "thinking" then (.signature // "") != ""
-                  else .type == "redacted_thinking" end))
-              | if .content | any(.type == "text") then .
-                else error("refused: \(.stop_details.explanation // "no reason given")") end
+          # Only these end a whole answer; anything else, such as
+          # max_tokens or refusal, may have cut it short
+          elif ["end_turn", "stop_sequence", "tool_use"] | index([$stop]) | not then
+              error("unexpected stop reason: \($stop)"
+                  + (.stop_details.explanation // "" | if . != "" then ": \(.)" else . end))
+          elif any(.blocks[]?; . != null) then error("incomplete Anthropic stream")
           elif (.content | any(.type == "tool_use")) != ($stop == "tool_use") then
               error("inconsistent tool_use response") else . end
         | .content[]
@@ -146,17 +140,11 @@ trap 'rm -rf "$tmp"' EXIT
 plm-http -D "$tmp/headers" -H 'anthropic-version: 2023-06-01' <<<"$req" |
     tee "$tmp/body" | display
 if grep -qi '^content-type: *text/event-stream' "$tmp/headers"; then
-    res=$(assemble <"$tmp/body")
-    items=$(response <<<"$res")
+    items=$(assemble <"$tmp/body" | response)
     printf '%s\n' "$items"
 else
-    res=$(<"$tmp/body")
-    items=$(response <<<"$res")
+    items=$(response <"$tmp/body")
     printf '%s\n' "$items"
     jq -r "$vis_jq"'if .type == "function_call" then "function_call: \(.name)(\(.content))"
            else .content // .summary // empty end | vis' <<<"$items" >&3 || :
 fi
-
-# The refusal itself is not part of the conversation; only report it
-jq -r "$vis_jq"'select(.stop_reason == "refusal")
-    | "refused: \(.stop_details.explanation // "no reason given")" | vis' <<<"$res" >&2 || :
