@@ -37,6 +37,15 @@ details.trace[open] { margin: .5em 0 1em; }
 details > summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 details[open] > summary { margin-bottom: .5em; opacity: 1; }
 details[open] .preview, details:not([open]) .type { display: none; }
+form { margin: 1.5em 0; }
+/* The question is typed where it will stay */
+textarea { display: block; box-sizing: border-box; width: 100%; padding: .5em; border: 0; font: inherit; color: inherit; background: var(--shade); resize: none; field-sizing: content; min-height: 3lh; }
+textarea:focus { outline: 1px solid var(--line); }
+form > button { display: block; margin: .3em 0 0 auto; font: inherit; }
+/* A keyboard has Enter; only a touch screen needs the button */
+@media (pointer: fine) { form > button { display: none; } }
+.live pre::after { content: "▍"; animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
 </style>
 </head>
 <body>
@@ -48,7 +57,7 @@ details[open] .preview, details:not([open]) .type { display: none; }
 
 Add #&lt;hash&gt; to link to one turn.
 </pre>
-</body>
+{{template "ask" ""}}</body>
 </html>
 {{end}}
 
@@ -60,10 +69,120 @@ Add #&lt;hash&gt; to link to one turn.
 <a class="hash" href="/c/{{.Hash}}">{{slice .Hash 0 12}}</a></div>
 {{end}}
 
-{{define "chain"}}{{template "top"}}{{range .}}{{if .IsMessage}}<div class="trace {{.Trace.role}}" id="{{.Hash}}">
+{{define "ask"}}<form action="/c/{{.}}">
+<textarea placeholder="Enter to {{if .}}(re){{end}}send, Shift+Enter for a new line"></textarea>
+<button>send</button>
+</form>
+<script>
+const form = document.querySelector("form");
+const input = form.querySelector("textarea");
+
+const atBottom = () => innerHeight + scrollY >= document.documentElement.scrollHeight - 50;
+const toBottom = () => scrollTo(0, document.documentElement.scrollHeight);
+// Keep the reader at the end of the page if they were there
+async function change(f) {
+	const follow = atBottom();
+	await f();
+	if (follow) toBottom();
+}
+
+function show(cls, text) {
+	const div = document.createElement("div");
+	div.className = "trace " + cls;
+	const pre = div.appendChild(document.createElement("pre"));
+	pre.textContent = text;
+	form.before(div);
+	return div;
+}
+
+// Without a question, send the chain as it is
+async function ask(question) {
+	// There is no chain to send again
+	if (!question && form.getAttribute("action") === "/c/") return;
+	// The last error is stale once one asks again
+	document.querySelectorAll(".error").forEach((div) => div.remove());
+	const turn = question ? show("user", question) : null;
+	let live = show("live", "");
+	form.hidden = true;
+	if (turn) input.value = "";
+	toBottom();
+
+	// Each id sib ask gives puts the turns up to it in place of the raw
+	// stream so far
+	let tip = form.getAttribute("action").slice("/c/".length);
+	let error = "";
+	const step = async (id) => {
+		const html = await (await fetch("/c/" + (tip && tip + "..") + id)).text();
+		const doc = new DOMParser().parseFromString(html, "text/html");
+		live.before(...doc.querySelectorAll(".trace"));
+		turn?.remove();
+		tip = id;
+		form.setAttribute("action", "/c/" + tip);
+		history.pushState(null, "", "/c/" + tip);
+		live.remove();
+		live = show("live", "");
+	};
+	try {
+		const res = await fetch(form.getAttribute("action"), { method: "POST", body: question });
+		const text = res.body.pipeThrough(new TextDecoderStream()).getReader();
+		let rest = "";
+		for (let r; !(r = await text.read()).done; ) {
+			await change(async () => {
+				const parts = (rest + r.value).split("\0");
+				rest = "";
+				live.firstChild.textContent += parts.shift();
+				for (const [i, part] of parts.entries()) {
+					const nl = part.indexOf("\n");
+					// A line may come in pieces; wait for the rest
+					if (nl < 0 && i === parts.length - 1) {
+						rest = "\0" + part;
+					} else if (part.startsWith("id ")) {
+						await step(part.slice(3, nl));
+						live.firstChild.textContent = part.slice(nl + 1);
+					} else {
+						error += part.slice(nl + 1);
+					}
+				}
+			});
+		}
+	} catch (err) {
+		error += err;
+	}
+
+	await change(() => {
+		live.remove();
+		if (turn?.isConnected) {
+			turn.remove();
+			input.value = question;
+		}
+		if (error) show("error", error);
+		form.hidden = false;
+	});
+	input.focus({ preventScroll: true });
+}
+form.onsubmit = (e) => {
+	e.preventDefault();
+	ask(input.value);
+};
+// A page opens at its end, where one asks, unless it links to a turn
+input.focus({ preventScroll: true });
+if (!location.hash) toBottom();
+onpopstate = () => location.reload();
+// On a touch screen Enter stays a new line, as there is no Shift+Enter
+const touch = matchMedia("(pointer: coarse)");
+input.onkeydown = (e) => {
+	// Enter also ends the composition of a Hangul syllable
+	if (e.key !== "Enter" || e.shiftKey || e.isComposing || touch.matches) return;
+	e.preventDefault();
+	form.requestSubmit();
+};
+</script>
+{{end}}
+
+{{define "chain"}}{{template "top"}}{{$tip := ""}}{{range .}}{{$tip = .Hash}}{{if .IsMessage}}<div class="trace {{.Trace.role}}" id="{{.Hash}}">
 {{template "trace" .}}</div>
 {{else}}<details class="trace" id="{{.Hash}}"><summary><span class="type">{{.Trace.type}}</span><span class="preview">{{or .Preview .Trace.type}}</span></summary>
 {{template "trace" .}}</details>
-{{end}}{{end}}</body>
+{{end}}{{end}}{{template "ask" $tip}}</body>
 </html>
 {{end}}

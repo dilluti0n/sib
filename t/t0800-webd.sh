@@ -51,4 +51,20 @@ html=$(curl -sS "$url/c/$root..topic/a")
 assert_not_contains "$html" "id=\"$root\">" 'takes a range'
 assert_contains "$html" "id=\"$tip\">" 'a range ends at its tip'
 
+# The display, the new id and the errors, one after another
+head=$(sib rev-parse HEAD 2>&1 || :)
+answer=$(curl -sS --data-binary 'more' "$url/c/$tip" | tr '\0' '\n')
+new=$(sed -n 's/^id //p' <<<"$answer")
+assert_eq $'mock assistant\n\nid '"$new" "$answer" 'ask streams the display, then gives the id'
+assert_eq "$tip" "$(sib rev-parse "$new~2")" 'ask continues the chain'
+assert_contains "$(curl -sS "$url/c/$tip..$new")" 'mock assistant' 'the range has the new turns'
+assert_eq "$head" "$(sib rev-parse HEAD 2>&1 || :)" 'ask leaves HEAD alone'
+answer=$(curl -sS --data-binary 'new' "$url/c/" | tr '\0' '\n')
+assert_eq 2 "$(commit_count "$(sed -n 's/^id //p' <<<"$answer")")" 'ask with no parent starts a conversation'
+again=$(curl -sS -X POST "$url/c/$new" | tr '\0' '\n' | sed -n 's/^id //p')
+assert_eq "$new" "$(sib rev-parse "$again~1")" 'an empty question sends the chain again'
+blank=$(curl -sS --data-binary ' ' "$url/c/$new" | tr '\0' '\n' | sed -n 's/^id //p')
+assert_eq ' ' "$(sib show "$blank~1:content")" 'a blank question is sent as it is'
+assert_contains "$(curl -sS --data-binary x "$url/c/nothing" | tr '\0' '\n')" 'bad parent' 'ask reports an error'
+
 test_done

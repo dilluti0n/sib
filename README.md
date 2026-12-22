@@ -31,7 +31,7 @@ curl, awk and coreutils, and Go >= 1.22 to build.
     sib save eva                  # name it
     sib switch -f eva             # keep eva moving with sib ask
     sib status
-    sibwebd                       # read it in the browser
+    sibwebd                       # read it in the browser, and ask
 
     sib <cmd> -h
 
