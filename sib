@@ -43,6 +43,7 @@ cmd_init() {
 [vendor "openai"]
         endpoint = $DEFAULT_PLM_ENDPOINT
         model = $DEFAULT_PLM_MODEL
+        apiCmd = sib plm openai
 EOF
         echo "Initialized empty Sib store in $SIB_DIR" >&2
     else
