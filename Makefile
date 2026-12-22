@@ -15,12 +15,19 @@ RST2MAN = $(shell command -v rst2man 2>/dev/null)
 MAN_SRC = $(patsubst %.rst,%,$(wildcard Documentation/*.[1-9].rst))
 # A tarball ships the built pages without their .rst
 MAN = $(sort ${MAN_SRC} $(wildcard Documentation/*.[1-9]))
+WEBD_SRC = $(wildcard webd/*.go webd/*.html) webd/go.mod
+
+all: sibwebd $(if ${RST2MAN},doc)
+
+sibwebd: ${WEBD_SRC}
+	cd webd && go build -buildvcs=false -trimpath -o ../$@ .
 
 tarball: doc
 	rm -rf ${PN}
-	mkdir -p ${PN}/Documentation
+	mkdir -p ${PN}/Documentation ${PN}/webd
 	cp -p ${SIB} ${PLM} ${LIB} Makefile README.md COPYING ${PN}
 	cp -p ${MAN} ${PN}/Documentation
+	cp -p ${WEBD_SRC} ${PN}/webd
 	echo '${VERSION}' >${PN}/VERSION
 	tar -cf ${PN}.tar ${PN}
 	gzip -f ${PN}.tar
@@ -48,14 +55,15 @@ ${T}:
 	@bash $@
 
 clean:
-	rm -f *.tar.gz ${MAN_SRC}
+	rm -f *.tar.gz ${MAN_SRC} sibwebd
 
-install: uninstall $(if ${RST2MAN},doc)
+install: sibwebd uninstall $(if ${RST2MAN},doc)
 	mkdir -p ${DESTDIR}${PREFIX}/bin ${DESTDIR}${PREFIX}/libexec/sib-core
 	cp -R ${SIB} ${PLM} ${LIB} ${DESTDIR}${PREFIX}/libexec/sib-core
 	echo '${VERSION}' >${DESTDIR}${PREFIX}/libexec/sib-core/VERSION
 	ln -sf	../libexec/sib-core/sib ${DESTDIR}${PREFIX}/bin/sib
 	chmod 755 ${DESTDIR}${PREFIX}/bin/sib
+	cp sibwebd ${DESTDIR}${PREFIX}/bin
 	@for m in ${MAN}; do \
 		[ -f "$$m" ] || { echo "warning: no rst2man, skipping $$m" >&2; continue; }; \
 		d=${DESTDIR}${MANDIR}/man$${m##*.}; \
@@ -64,9 +72,9 @@ install: uninstall $(if ${RST2MAN},doc)
 
 uninstall:
 	rm -rf -- ${DESTDIR}${PREFIX}/libexec/sib-core
-	rm -f -- ${DESTDIR}${PREFIX}/bin/sib
+	rm -f -- ${DESTDIR}${PREFIX}/bin/sib ${DESTDIR}${PREFIX}/bin/sibwebd
 	for m in ${MAN}; do \
 		rm -f -- "${DESTDIR}${MANDIR}/man$${m##*.}/$${m##*/}"; \
 	done
 
-.PHONY: install uninstall tarball doc clean lint lint-pi format-pi lint-doc test ${T}
+.PHONY: all install uninstall tarball doc clean lint lint-pi format-pi lint-doc test ${T}

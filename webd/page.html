@@ -1,0 +1,36 @@
+{{define "top"}}<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sibwebd</title>
+<style>
+pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+{{end}}
+
+{{define "index"}}{{template "top"}}<pre>
+/c/&lt;chain&gt;     a conversation up to &lt;chain&gt;, a hash or a saved name
+/c/&lt;a&gt;..&lt;b&gt;    only what follows &lt;a&gt;, up to &lt;b&gt;
+
+Add #&lt;hash&gt; to link to one turn.
+</pre>
+</body>
+</html>
+{{end}}
+
+{{define "trace"}}{{$body := .Body}}<hr>
+<pre id="{{.Hash}}">
+<a href="/c/{{.Hash}}">{{slice .Hash 0 12}}</a>
+{{- range $key, $value := .Trace}}{{if ne $key $body}} <span title="{{$key}}: {{$value}}">{{shortify $value}}</span>{{end}}{{end}}
+{{index .Trace $body}}</pre>
+{{end}}
+
+{{define "chain"}}{{template "top"}}{{range .}}{{with .Message}}{{template "trace" .}}{{end -}}
+{{with .Steps}}<details><summary>{{len .}} step{{if gt (len .) 1}}s{{end}}</summary>
+{{range .}}{{template "trace" .}}{{end}}</details>
+{{end}}{{end}}</body>
+</html>
+{{end}}
