@@ -49,7 +49,10 @@ lint-doc:
 	@for f in ${RST}; do echo "rst2html --strict $$f"; \
 		rst2html --strict "$$f" >/dev/null || exit 1; done
 
-test: ${T}
+test: ${T} test-webd
+
+test-webd:
+	cd webd && go test .
 
 ${T}:
 	@bash $@
@@ -77,4 +80,4 @@ uninstall:
 		rm -f -- "${DESTDIR}${MANDIR}/man$${m##*.}/$${m##*/}"; \
 	done
 
-.PHONY: all install uninstall tarball doc clean lint lint-pi format-pi lint-doc test ${T}
+.PHONY: all install uninstall tarball doc clean lint lint-pi format-pi lint-doc test test-webd ${T}
