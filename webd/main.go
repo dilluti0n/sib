@@ -12,7 +12,9 @@ import (
 	"html/template"
 	"io"
 	"log"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -136,6 +138,27 @@ func show(w http.ResponseWriter, r *http.Request) {
 	page.ExecuteTemplate(w, "page", v)
 }
 
+// Stop CSRF etc.
+func guard(addr string, h http.Handler) http.Handler {
+	listen, _, _ := net.SplitHostPort(addr)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// DNS rebinding
+		u := url.URL{Host: r.Host}
+		if name := u.Hostname(); net.ParseIP(name) == nil &&
+			!strings.EqualFold(name, "localhost") && !strings.EqualFold(name, listen) {
+			http.Error(w, "unknown host: "+r.Host, http.StatusForbidden)
+			return
+		}
+		if origin := r.Header.Get("Origin"); origin != "" && r.Method != "GET" && r.Method != "HEAD" {
+			if o, err := url.Parse(origin); err != nil || !strings.EqualFold(o.Host, r.Host) {
+				http.Error(w, "request from another site", http.StatusForbidden)
+				return
+			}
+		}
+		h.ServeHTTP(w, r)
+	})
+}
+
 func main() {
 	addr := flag.String("l", "127.0.0.1:8042", "listen on `address`")
 	flag.Parse()
@@ -163,7 +186,7 @@ func main() {
 	// In groups of their own, the jobs do not get the Ctrl+C
 	stop, _ := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	go func() {
-		log.Fatal(http.ListenAndServe(*addr, nil))
+		log.Fatal(http.ListenAndServe(*addr, guard(*addr, http.DefaultServeMux)))
 	}()
 	<-stop.Done()
 	list := listJobs()

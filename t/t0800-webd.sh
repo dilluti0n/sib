@@ -81,6 +81,10 @@ blank=$(ask --data-binary ' ' "$url/?r=$new" | sed -n 's/^chain //p')
 assert_eq ' ' "$(sib show "$blank~1:content")" 'a blank question is sent as it is'
 assert_contains "$(ask --data-binary x "$url/?r=$root..$tip")" 'bad parent' 'ask takes no range'
 assert_contains "$(ask --data-binary x "$url/?r=nothing")" 'bad parent' 'ask reports an error'
+assert_eq 'request from another site' "$(curl -sS -H 'Origin: http://evil.example' --data-binary x "$url/")" \
+    'another site cannot ask'
+assert_eq "unknown host: evil.example" "$(curl -sS -H 'Host: evil.example' "$url/?r=$tip")" \
+    'nor read under its own name'
 
 
 # A job goes on without a reader, and can be read from its start or stopped
