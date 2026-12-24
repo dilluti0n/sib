@@ -37,9 +37,17 @@ jobs:
           go-version: stable
           cache-dependency-path: webd/go.sum
 
+      # The runner gives the container its docker socket, but no client. The
+      # one of bookworm may be too old for the daemon
+      - name: Install the docker client
+        run: |
+          curl -fsSL https://download.docker.com/linux/static/stable/x86_64/docker-29.10.2.tgz |
+              tar -xz -C /usr/local/bin --strip-components=1 docker/docker
+
       - run: git --version && make -k test
         env:
           SIB_TEST_PYTHON: true
+          SIB_TEST_DOCKER: true
 
   macos:
     name: macos (bash 3.2)
