@@ -14,6 +14,18 @@ jobs:
 
       - run: shellcheck --version && make lint
 
+  webd:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache-dependency-path: webd/go.sum
+
+      - run: make lint-webd
+
   pi:
     runs-on: ubuntu-latest
     steps:

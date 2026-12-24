@@ -7,7 +7,10 @@
 <style>
 /* The browser picks text and page colors; these are translucent to suit both */
 :root { color-scheme: light dark; --line: #8886; --shade: #8882; }
-body { max-width: 50rem; margin: 0 auto; padding: 1rem; font-family: monospace; line-height: 1.4; word-break: keep-all; }
+body {
+	max-width: 50rem; margin: 0 auto; padding: 1rem;
+	font-family: monospace; line-height: 1.4; word-break: keep-all;
+}
 pre, code { font: inherit; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .trace { margin: 1.5em 0; }
@@ -17,13 +20,20 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .text > :first-child { margin-top: 0; }
 .text > :last-child { margin-bottom: 0; }
 .text p, .text ul, .text ol, .text table, .text pre, .text blockquote { margin: .6em 0; }
-.text h1, .text h2, .text h3, .text h4, .text h5, .text h6 { margin: 1.2em 0 .4em; font-size: 1em; font-weight: 600; }
+.text h1, .text h2, .text h3, .text h4, .text h5, .text h6 {
+	margin: 1.2em 0 .4em; font-size: 1em; font-weight: 600;
+}
 .text ul, .text ol { padding-left: 1.6em; }
 .text li { margin: .2em 0; }
 .text code { padding: .15em .35em; background: var(--shade); border-radius: 4px; }
-.text pre { padding: .8em 1em; white-space: pre; overflow-x: auto; background: var(--shade); border-radius: 6px; }
+.text pre {
+	padding: .8em 1em; white-space: pre; overflow-x: auto;
+	background: var(--shade); border-radius: 6px;
+}
 .text pre code { padding: 0; background: none; }
-.text table { display: block; overflow-x: auto; overflow-wrap: break-word; border-collapse: collapse; }
+.text table {
+	display: block; overflow-x: auto; overflow-wrap: break-word; border-collapse: collapse;
+}
 .text th, .text td { border: 1px solid var(--line); padding: .35em .8em; }
 .text blockquote { padding-left: 1em; border-left: 3px solid var(--line); }
 .text hr { border: 0; border-top: 1px solid var(--line); }
@@ -39,13 +49,20 @@ details[open] > summary { margin-bottom: .5em; opacity: 1; }
 details[open] .preview, details:not([open]) .type { display: none; }
 form { margin: 1.5em 0; }
 /* The question is typed where it will stay */
-textarea { display: block; box-sizing: border-box; width: 100%; padding: .5em; border: 0; font: inherit; color: inherit; background: var(--shade); resize: none; field-sizing: content; min-height: 3lh; }
+textarea {
+	display: block; box-sizing: border-box; width: 100%; padding: .5em; border: 0;
+	font: inherit; color: inherit; background: var(--shade);
+	resize: none; field-sizing: content; min-height: 3lh;
+}
 textarea:focus { outline: 1px solid var(--line); }
 form > button { display: block; margin: .3em 0 0 auto; font: inherit; }
 /* A keyboard has Enter; only a touch screen needs the button */
 @media (pointer: fine) { form > button { display: none; } }
 nav { margin: 1.5em 0; }
-nav a { display: block; color: inherit; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+nav a {
+	display: block; color: inherit; text-decoration: none;
+	white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 nav a:hover, nav a:focus { text-decoration: underline; }
 .live pre::after { content: "▍"; animation: blink 1s steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
@@ -58,11 +75,13 @@ nav a:hover, nav a:focus { text-decoration: underline; }
 {{else}}<pre>
 {{index .Trace $body}}</pre>
 {{end}}<div class="meta">
-{{- range $key, $value := .Trace}}{{if ne $key $body}}<span title="{{$key}}: {{$value}}">{{shortify $value}}</span> {{end}}{{end -}}
+{{- range $key, $value := .Trace}}{{if ne $key $body -}}
+<span title="{{$key}}: {{$value}}">{{shortify $value}}</span> {{end}}{{end -}}
 <a class="hash" href="/?r={{.Hash}}">{{slice .Hash 0 12}}</a></div>
 {{end}}
 
-{{define "ask"}}<form action="/{{with .Tip}}?r={{.}}{{end}}"{{with .Job}} data-job="{{.ID}}" data-question="{{.Question}}"{{end}}>
+{{define "ask"}}<form action="/{{with .Tip}}?r={{.}}{{end}}"{{with .Job}}
+	data-job="{{.ID}}" data-question="{{.Question}}"{{end}}>
 <textarea placeholder="Enter to {{if .Tip}}(re){{end}}send, Shift+Enter for a new line"></textarea>
 <button>send</button>
 </form>
@@ -145,7 +164,8 @@ async function ask(question, id) {
 	};
 	try {
 		if (!id) {
-			const res = await fetch(form.getAttribute("action"), { method: "POST", body: question });
+			const url = form.getAttribute("action");
+			const res = await fetch(url, { method: "POST", body: question });
 			if (!res.ok) throw new Error(await res.text());
 			id = await res.text();
 			history.pushState(null, "", "/?job=" + id);
@@ -200,12 +220,16 @@ input.onkeydown = (e) => {
 </script>
 {{end}}
 
-{{define "page"}}{{template "top"}}{{range .Nodes}}{{if .IsMessage}}<div class="trace {{.Trace.role}}" id="{{.Hash}}">
+{{define "page"}}{{template "top"}}{{range .Nodes}}{{if .IsMessage -}}
+<div class="trace {{.Trace.role}}" id="{{.Hash}}">
 {{template "trace" .}}</div>
-{{else}}<details class="trace" id="{{.Hash}}"><summary><span class="type">{{.Trace.type}}</span><span class="preview">{{or .Preview .Trace.type}}</span></summary>
+{{else}}<details class="trace" id="{{.Hash}}"><summary>
+{{- with .Trace.type}}<span class="type">{{.}}</span>{{end -}}
+<span class="preview">{{or .Preview .Trace.type}}</span></summary>
 {{template "trace" .}}</details>
 {{end}}{{end}}{{template "ask" .}}{{with .Jobs}}<nav>
-{{range .}}<a href="/?job={{.ID}}">{{if .Running}}<b>running</b> {{end}}{{or .Title "(no text)"}}</a>
+{{range .}}<a href="/?job={{.ID}}">
+{{- if .Running}}<b>running</b> {{end}}{{or .Title "(no text)"}}</a>
 {{end}}</nav>
 {{end}}</body>
 </html>

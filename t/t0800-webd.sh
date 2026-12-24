@@ -12,8 +12,10 @@ sib init 2>/dev/null
 tip=$(printf '%s\n' \
     '{"role":"user","content":"a\n<b>"}' \
     '{"type":"reasoning","summary":"why it is longer than the header"}' \
-    '{"type":"function_call","name":"f","x:key":"a value longer than the header","content":"{\"cmd\":\n<x>}"}' \
-    '{"type":"message","role":"assistant","content":"**later** <file> [x](javascript:alert(1)) 1~2, 3~4\n\n|a|\n|-|\n|b|"}' | sib chain-jsonl)
+    '{"type":"function_call","name":"f","x:key":"a value longer than the header",'\
+'"content":"{\"cmd\":\n<x>}"}' \
+    '{"type":"message","role":"assistant","content":"**later** <file> '\
+'[x](javascript:alert(1)) 1~2, 3~4\n\n|a|\n|-|\n|b|"}' | sib chain-jsonl)
 root=$(sib rev-parse "$tip~3")
 call=$(sib rev-parse "$tip~1")
 why=$(sib rev-parse "$tip~2")
@@ -35,10 +37,12 @@ assert_contains "$html" "<div class=\"trace user\" id=\"$root\">" 'marks who wro
 text=$(sed 's/<[^>]*>//g' <<<"$html")
 assert_contains "$text" $'\na\n&lt;b&gt;\n'"user ${root:0:12}" 'shows a message, then its metadata'
 assert_contains "$text" "f function_call a value ... ${call:0:12}" 'cuts a long value'
-assert_contains "$html" '<span class="preview">{&#34;cmd&#34;: &lt;x&gt;}</span>' 'lists a step in one line'
+assert_contains "$html" '<span class="preview">{&#34;cmd&#34;: &lt;x&gt;}</span>' \
+    'lists a step in one line'
 assert_contains "$text" $'\nwhy it is longer than the header\n\n'"reasoning ${why:0:12}" \
     'shows a summary as text if there is no content'
-assert_contains "$html" '<strong>later</strong> &lt;file&gt;' 'renders an answer, but not HTML in it'
+assert_contains "$html" '<strong>later</strong> &lt;file&gt;' \
+    'renders an answer, but not HTML in it'
 assert_contains "$html" '1~2, 3~4' 'keeps tildes'
 assert_contains "$html" '<td>b</td>' 'renders a table'
 assert_not_contains "$html" 'javascript:' 'drops a javascript: link'
@@ -69,19 +73,22 @@ ask() {
 head=$(sib rev-parse HEAD 2>&1 || :)
 answer=$(ask --data-binary 'more' "$url/?r=$tip")
 new=$(sed -n 's/^chain //p' <<<"$answer")
-assert_eq $'mock assistant\nchain '"$new"$'\ndone' "${answer% }" 'ask streams the display, then gives the id'
+assert_eq $'mock assistant\nchain '"$new"$'\ndone' "${answer% }" \
+    'ask streams the display, then gives the id'
 assert_eq "$tip" "$(sib rev-parse "$new~2")" 'ask continues the chain'
 assert_contains "$(curl -sS "$url/?r=$tip..$new")" 'mock assistant' 'the range has the new turns'
 assert_eq "$head" "$(sib rev-parse HEAD 2>&1 || :)" 'ask leaves HEAD alone'
 answer=$(ask --data-binary 'new' "$url/")
-assert_eq 2 "$(commit_count "$(sed -n 's/^chain //p' <<<"$answer")")" 'ask with no parent starts a conversation'
+assert_eq 2 "$(commit_count "$(sed -n 's/^chain //p' <<<"$answer")")" \
+    'ask with no parent starts a conversation'
 again=$(ask -X POST "$url/?r=$new" | sed -n 's/^chain //p')
 assert_eq "$new" "$(sib rev-parse "$again~1")" 'an empty question sends the chain again'
 blank=$(ask --data-binary ' ' "$url/?r=$new" | sed -n 's/^chain //p')
 assert_eq ' ' "$(sib show "$blank~1:content")" 'a blank question is sent as it is'
 assert_contains "$(ask --data-binary x "$url/?r=$root..$tip")" 'bad parent' 'ask takes no range'
 assert_contains "$(ask --data-binary x "$url/?r=nothing")" 'bad parent' 'ask reports an error'
-assert_eq 'request from another site' "$(curl -sS -H 'Origin: http://evil.example' --data-binary x "$url/")" \
+assert_eq 'request from another site' \
+    "$(curl -sS -H 'Origin: http://evil.example' --data-binary x "$url/")" \
     'another site cannot ask'
 assert_eq "unknown host: evil.example" "$(curl -sS -H 'Host: evil.example' "$url/?r=$tip")" \
     'nor read under its own name'
@@ -107,7 +114,9 @@ job=$(curl -sS --data-binary 'slow <q>' "$url/?r=$tip")
 wait_for test -s "$GATE.pid"
 curl -sS -m 0.3 "$url/job/$job" >/dev/null 2>&1 || :
 html=$(curl -sS "$url/")
-assert_contains "${html#*</form>}" "<a href=\"/?job=$job\"><b>running</b> slow &lt;q&gt;</a>" 'the index lists a running job below the form'
+assert_contains "${html#*</form>}" \
+    "<a href=\"/?job=$job\"><b>running</b> slow &lt;q&gt;</a>" \
+    'the index lists a running job below the form'
 html=$(curl -sS "$url/?job=$job")
 assert_contains "$html" "data-job=\"$job\" data-question=\"slow &lt;q&gt;\"" 'a page follows a job'
 assert_contains "$html" "id=\"$tip\">" 'from the chain it was asked on'
@@ -115,7 +124,8 @@ touch "$GATE"
 answer=$(events "$job")
 assert_contains "$answer" $'mock assistant\nchain ' 'a job outlives its reader'
 assert_eq "$answer" "$(events "$job")" 'and is read again from its start'
-assert_contains "$(curl -sS "$url/")" "<a href=\"/?job=$job\">slow &lt;q&gt;</a>" 'the index still lists it once done'
+assert_contains "$(curl -sS "$url/")" "<a href=\"/?job=$job\">slow &lt;q&gt;</a>" \
+    'the index still lists it once done'
 
 rm "$GATE" "$GATE.pid"
 job=$(curl -sS --data-binary 'stop' "$url/")

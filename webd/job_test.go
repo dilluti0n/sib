@@ -20,7 +20,8 @@ import (
 func fakeSib(t *testing.T, script string) {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "sib"), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+	err := os.WriteFile(filepath.Join(dir, "sib"), []byte("#!/bin/sh\n"+script), 0o755)
+	if err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
@@ -83,7 +84,8 @@ func TestJobTitle(t *testing.T) {
 
 func TestJobIDsThenError(t *testing.T) {
 	fakeSib(t, `echo one >&3; echo two >&3; echo bad >&2; exit 1`)
-	if got, want := finish(t, startJob("", "x")), "<chain one><chain two><failed bad\n>"; got != want {
+	want := "<chain one><chain two><failed bad\n>"
+	if got := finish(t, startJob("", "x")); got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
@@ -184,7 +186,8 @@ func TestFollow(t *testing.T) {
 	}
 
 	for last, want := range map[string]string{
-		"": one + two + done, "1": two + done, "2": done, "9": done, "-1": one + two + done, "x": one + two + done,
+		"": one + two + done, "1": two + done, "2": done, "9": done,
+		"-1": one + two + done, "x": one + two + done,
 	} {
 		req, _ := http.NewRequestWithContext(ctx, "GET", url+j.ID, nil)
 		req.Header.Set("Last-Event-ID", last)

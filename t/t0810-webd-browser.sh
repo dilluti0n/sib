@@ -13,7 +13,8 @@ changes, even one to localhost, and a page that reads it with fetch() gets
 docker info >/dev/null 2>&1 || fail 'no docker'
 
 # Static, to run on the libc of the image
-(cd "$SOURCE_DIR/webd" && CGO_ENABLED=0 go build -buildvcs=false -o "$RUNTIME/sibwebd" .) || fail 'builds'
+(cd "$SOURCE_DIR/webd" && CGO_ENABLED=0 go build -buildvcs=false -o "$RUNTIME/sibwebd" .) ||
+    fail 'builds'
 
 # The network of the host, as one for the build would change it, and so
 # trip the browser of whoever runs this
@@ -130,7 +131,8 @@ try:
     job = urllib.request.urlopen(url, b'question').read().decode()
     m('WebDriver:Navigate', {'url': url + '?job=' + job})
     live = lambda: m.js('return document.querySelector(".live pre")?.textContent ?? ""')
-    errors = lambda: m.js('return [...document.querySelectorAll(".error")].map((e) => e.textContent).join()')
+    errors = lambda: m.js('''return [...document.querySelectorAll(".error")]
+        .map((e) => e.textContent).join()''')
     wait('the display', live)
     # The browser itself sees a change of the network as it starts
     time.sleep(8)
@@ -163,8 +165,8 @@ try:
         result.update(last=got and got[1].decode(), again=live())
         open(os.environ['GATE'], 'w').close()
         wait('the end of the job', lambda: m.js('return !document.querySelector("form").hidden'))
-        result.update(end=m.js('return document.querySelector(".trace.assistant .text").textContent.trim()'),
-                      end_error=errors(), address=m.js('return location.search'))
+        answer = 'return document.querySelector(".trace.assistant .text").textContent.trim()'
+        result.update(end=m.js(answer), end_error=errors(), address=m.js('return location.search'))
 finally:
     for c in reversed(children):
         c.terminate()
@@ -184,13 +186,15 @@ result=$(tar -C "$TMPDIR_ROOT" -cf - runtime drive.py |
     docker run --rm -i --init --network none --cap-add NET_ADMIN --shm-size 512m \
     -e PATH=/sib/runtime:/usr/sbin:/usr/bin:/sbin:/bin \
     -e LANG=C.UTF-8 -e SIB_DIR=/tmp/store -e GATE=/tmp/gate -e MOCK_SEND_HOOK="$hook" \
-    "$image" sh -c 'mkdir /sib && tar -C /sib -xf - && exec python3 /sib/drive.py') || fail 'drives the browser'
+    "$image" sh -c 'mkdir /sib && tar -C /sib -xf - && exec python3 /sib/drive.py') ||
+    fail 'drives the browser'
 get() {
     jq -r --arg key "$1" '.[$key]' <<<"$result"
 }
 
 assert_eq reading "$(get before)" 'the browser keeps a silent stream'
-assert_eq 'TypeError: Error in input stream' "$(get control)" 'but drops it once the network changes'
+assert_eq 'TypeError: Error in input stream' "$(get control)" \
+    'but drops it once the network changes'
 assert_eq '' "$(get error)" 'a page that follows a silent job gets no error'
 assert_eq 'early 한글 ' "$(get live)" 'and still shows the job'
 assert_eq 1 "$(get follows)" 'on the same connection'

@@ -42,6 +42,9 @@ doc: ${MAN}
 lint:
 	shellcheck -S info ${LINT}
 
+lint-webd format-webd:
+	${MAKE} -C webd ${@:-webd=}
+
 lint-pi format-pi:
 	${MAKE} -C pi ${@:-pi=}
 
@@ -80,4 +83,4 @@ uninstall:
 		rm -f -- "${DESTDIR}${MANDIR}/man$${m##*.}/$${m##*/}"; \
 	done
 
-.PHONY: all install uninstall tarball doc clean lint lint-pi format-pi lint-doc test test-webd ${T}
+.PHONY: all install uninstall tarball doc clean lint lint-webd format-webd lint-pi format-pi lint-doc test test-webd ${T}

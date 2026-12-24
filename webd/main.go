@@ -75,8 +75,10 @@ func oneLine(s string, n int) string {
 // Show raw HTML as text; goldmark drops it by default
 var markdown = goldmark.New(
 	goldmark.WithParser(parser.NewParser(
-		parser.WithBlockParsers(without(parser.DefaultBlockParsers(), parser.NewHTMLBlockParser())...),
-		parser.WithInlineParsers(without(parser.DefaultInlineParsers(), parser.NewRawHTMLParser())...),
+		parser.WithBlockParsers(
+			without(parser.DefaultBlockParsers(), parser.NewHTMLBlockParser())...),
+		parser.WithInlineParsers(
+			without(parser.DefaultInlineParsers(), parser.NewRawHTMLParser())...),
 		parser.WithParagraphTransformers(parser.DefaultParagraphTransformers()...),
 	)),
 	// Not all of GFM: its strikethrough takes the ~ of 1~2 and 3~4
@@ -149,7 +151,8 @@ func guard(addr string, h http.Handler) http.Handler {
 			http.Error(w, "unknown host: "+r.Host, http.StatusForbidden)
 			return
 		}
-		if origin := r.Header.Get("Origin"); origin != "" && r.Method != "GET" && r.Method != "HEAD" {
+		origin := r.Header.Get("Origin")
+		if origin != "" && r.Method != "GET" && r.Method != "HEAD" {
 			if o, err := url.Parse(origin); err != nil || !strings.EqualFold(o.Host, r.Host) {
 				http.Error(w, "request from another site", http.StatusForbidden)
 				return
