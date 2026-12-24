@@ -25,11 +25,13 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-              ca-certificates curl git jq make
+              ca-certificates curl git jq make python3
 
       - uses: actions/checkout@v7
 
       - run: git --version && make -k test
+        env:
+          SIB_TEST_PYTHON: true
 
   macos:
     name: macos (bash 3.2)

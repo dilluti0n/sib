@@ -5,10 +5,7 @@
 test_description='Streaming through real curl from a local SSE server'
 . "$(dirname "$0")/test-lib.sh"
 
-command -v python3 >/dev/null && command -v curl >/dev/null || {
-    echo '1..0 # SKIP python3 or curl missing'
-    exit 0
-}
+command -v python3 >/dev/null || test_skip_or_die SIB_TEST_PYTHON 'no python3'
 
 sib init >/dev/null 2>&1
 cp "$SOURCE_DIR/plm-anthropic" "$SOURCE_DIR/plm-send" "$SOURCE_DIR/plm-wrap" "$RUNTIME/"

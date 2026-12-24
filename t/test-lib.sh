@@ -8,6 +8,8 @@
 # Environment:
 #   SIB_SOURCE_DIR=/path/to/sib/source
 #   TEST_KEEP=1   keep the test directory
+#   SIB_TEST_PYTHON=true
+#                 fail without python3, instead of skipping
 #
 
 set -Eeuo pipefail
@@ -409,7 +411,7 @@ chmod +x \
 # Dependency checks
 #
 
-for dependency in bash git jq awk sed grep sort uniq; do
+for dependency in bash git jq curl awk sed grep sort uniq; do
     command -v "$dependency" >/dev/null || {
         printf 'Bail out! missing dependency: %s\n' "$dependency"
         exit 1
@@ -424,4 +426,13 @@ test_done() {
 test_skip() {
     printf '1..0 # SKIP %s\n' "$*"
     exit 0
+}
+
+# Skip the whole file, but fail if the variable named <var> is true: then
+# the dependency is not optional, and its loss must not go unseen
+test_skip_or_die() {
+    local var=$1
+    shift
+    [[ ${!var:-} != true ]] || fail "$* ($var is true)"
+    test_skip "$*"
 }
