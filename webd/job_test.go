@@ -20,7 +20,8 @@ import (
 func fakeSib(t *testing.T, script string) {
 	t.Helper()
 	dir := t.TempDir()
-	err := os.WriteFile(filepath.Join(dir, "sib"), []byte("#!/bin/sh\n"+script), 0o755)
+	script = "#!/bin/sh\ncase $1 in log|update-ref) exit;; esac\n" + script
+	err := os.WriteFile(filepath.Join(dir, "sib"), []byte(script), 0o755)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,27 +236,6 @@ func TestChainDropsWhatItHas(t *testing.T) {
 	for last, want := range map[string]string{"": all, "1": all, "2": all, "3": two} {
 		if got := followFrom(t, url+j.ID, last); got != want {
 			t.Errorf("after %q: read %q, want %q", last, got, want)
-		}
-	}
-}
-
-func TestLink(t *testing.T) {
-	chain, text, failed := event{"chain", "tip"}, event{"", "x"}, event{"failed", "x"}
-	for _, c := range []struct {
-		done   bool
-		events []event
-		want   string
-	}{
-		{false, []event{chain}, "/?job=1"},
-		{true, []event{chain}, "/?r=tip"},
-		{true, []event{chain, text}, "/?r=tip"},
-		{true, []event{chain, failed}, "/?job=1"},
-		{true, []event{text}, "/?job=1"},
-		{true, nil, "/?job=1"},
-	} {
-		j := &job{ID: "1", Parent: "parent", events: c.events, done: c.done}
-		if got := j.Link(); got != c.want {
-			t.Errorf("done %v, %q: got %q, want %q", c.done, c.events, got, c.want)
 		}
 	}
 }

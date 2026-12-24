@@ -231,9 +231,9 @@ input.onkeydown = (e) => {
 {{- with .Trace.type}}<span class="type">{{.}}</span>{{end -}}
 <span class="preview">{{or .Preview .Trace.type}}</span></summary>
 {{template "trace" .}}</details>
-{{end}}{{end}}{{template "ask" .}}{{with .Jobs}}<nav>
-{{range .}}<a href="{{.Link}}">
-{{- if .Running}}<b>running</b> {{end}}{{or .Title "(no text)"}}</a>
+{{end}}{{end}}{{template "ask" .}}{{if or .Jobs .Past}}<nav>
+{{range .Jobs}}<a href="/?job={{.ID}}"><b>{{if .Running}}running{{else}}failed{{end}}</b> {{.Title}}</a>
+{{end}}{{range .Past}}<a href="/?r={{.Hash}}">{{.Title}}</a>
 {{end}}</nav>
 {{end}}</body>
 </html>

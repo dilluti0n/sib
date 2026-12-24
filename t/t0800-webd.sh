@@ -85,6 +85,7 @@ blank=$(ask --data-binary ' ' "$url/?r=$new" | sed -n 's/^chain //p')
 assert_eq ' ' "$(sib show "$blank~1:content")" 'a blank question is sent as it is'
 assert_contains "$(ask --data-binary x "$url/?r=$root..$tip")" 'bad parent' 'ask takes no range'
 assert_contains "$(ask --data-binary x "$url/?r=nothing")" 'bad parent' 'ask reports an error'
+assert_contains "$(curl -sS "$url/")" '<b>failed</b> x</a>' 'and the index does'
 assert_eq 'request from another site' \
     "$(curl -sS -H 'Origin: http://evil.example' --data-binary x "$url/")" \
     'another site cannot ask'
@@ -108,13 +109,19 @@ MOCK_SEND_HOOK='echo early >&3; echo $$ >"$GATE.pid"; while [ ! -e "$GATE" ]; do
     sibwebd -l "127.0.0.1:$port" &
 webd=$!
 curl -s --retry 10 --retry-connrefused --retry-delay 1 -o /dev/null "$url/"
+html=$(curl -sS "$url/")
+assert_match "$html" \
+    "<a href=\"/\?r=$blank\">a &lt;b&gt;</a>" \
+    'the index still lists the jobs of a server before'
+assert_contains "$html" "\"/?r=$again\"" 'and each fork'
+assert_not_contains "$html" "\"/?r=$new\"" 'but not what they went on from'
 job=$(curl -sS --data-binary 'slow <q>' "$url/?r=$tip")
 wait_for test -s "$GATE.pid"
 assert_eq early "$(events "$job" 0.5 2>/dev/null || :)" 'a job streams the display'
 html=$(curl -sS "$url/")
-assert_contains "${html#*</form>}" \
-    "<a href=\"/?job=$job\"><b>running</b> slow &lt;q&gt;</a>" \
-    'the index lists a running job below the form'
+assert_contains "${html#*</form>}" "<a href=\"/?job=$job\">" 'the index links to a running job'
+assert_contains "$html" '<b>running</b> slow &lt;q&gt;</a>' \
+    'below the form, with the question'
 html=$(curl -sS "$url/?job=$job")
 assert_contains "$html" "data-job=\"$job\" data-question=\"slow &lt;q&gt;\"" 'a page follows a job'
 assert_contains "$html" "id=\"$tip\">" 'from the chain it was asked on'
@@ -123,15 +130,17 @@ answer=$(events "$job")
 new=$(sed -n 's/^chain //p' <<<"$answer")
 assert_contains "$answer" "chain $new"$'\ndone' 'a job outlives its reader'
 assert_eq "chain $new"$'\ndone ' "$(events "$job")" 'and keeps only what is not in the chain'
-assert_contains "$(curl -sS "$url/?job=$job")" "id=\"$new\">" 'a page of it has what is done already'
-assert_contains "$(curl -sS "$url/")" "<a href=\"/?r=$new\">slow &lt;q&gt;</a>" \
+assert_contains "$(curl -sS "$url/?job=$job")" "id=\"$new\">" \
+    'a page of it has what is done already'
+assert_contains "$(curl -sS "$url/")" "<a href=\"/?r=$new\">" \
     'the index lists its chain once done'
 
 rm "$GATE" "$GATE.pid"
-job=$(curl -sS --data-binary 'stop' "$url/")
+job=$(curl -sS --data-binary 'stop' "$url/?r=$blank")
 wait_for test -s "$GATE.pid"
 curl -sS -X POST "$url/job/$job/cancel"
 assert_eq $'early\ndone ' "$(events "$job")" 'a stopped job ends with no error'
+assert_contains "$(curl -sS "$url/")" "\"/?r=$blank\"" 'and leaves what it was asked on'
 expect_fail 'and leaves no process' kill -0 "$(cat "$GATE.pid")"
 
 rm "$GATE.pid"

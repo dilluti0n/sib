@@ -6,6 +6,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -97,16 +98,54 @@ func (j *job) latest() string {
 	return j.Parent
 }
 
-// Link is the page of the last chain once the job is done, but that of the
-// job if there are errors to show, or no chain.
-func (j *job) Link() string {
+func (j *job) Failed() bool {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	n := len(j.events)
-	if j.done && n > 0 && j.events[0].name == "chain" && j.events[n-1].name != "failed" {
-		return "/?r=" + j.events[0].data
+	return len(j.events) > 0 && j.events[len(j.events)-1].name == "failed"
+}
+
+// historyRef has the last chain of each job in its reflog, with the title
+// of its page. That outlives the server, and keeps the chains from git gc.
+const historyRef = "refs/webd/HEAD"
+
+func (j *job) record() {
+	chain := j.latest()
+	if chain == j.Parent {
+		return
 	}
-	return "/?job=" + j.ID
+	nodes, _ := readLog(chain)
+	title := view{Nodes: nodes}.Title()
+	cmd := exec.Command("sib", "update-ref", "-m", title, historyRef, chain)
+	cmd.Stderr = os.Stderr
+	// Ctrl+C stops the job, but not this
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Run()
+}
+
+type past struct {
+	Hash, Title string
+}
+
+// history gives the jobs that are done, newest first, but not those that
+// another one went on from.
+func history() []past {
+	// Fails if there is none yet
+	out, _ := exec.Command("sib", "git", "log", "-g", "-n", "500",
+		"--format=%H %gs", historyRef, "--").Output()
+	var list []past
+	args := []string{"git", "merge-base", "--independent"}
+	for _, line := range strings.Split(strings.TrimSuffix(string(out), "\n"), "\n") {
+		if hash, title, ok := strings.Cut(line, " "); ok {
+			list = append(list, past{hash, title})
+			args = append(args, hash)
+		}
+	}
+	out, err := exec.Command("sib", args...).Output()
+	tips := strings.Fields(string(out))
+	list = slices.DeleteFunc(list, func(p past) bool {
+		return err == nil && !slices.Contains(tips, p.Hash)
+	})
+	return list[:min(len(list), 50)]
 }
 
 var (
@@ -142,7 +181,7 @@ func startJob(parent, question string) *job {
 	j := &job{
 		// Unique across restarts
 		ID:     fmt.Sprintf("%d-%04x", time.Now().Unix(), rand.N(1<<16)),
-		Parent: parent, Question: question, Title: oneLine(title, 72),
+		Parent: parent, Question: question, Title: cmp.Or(oneLine(title, 72), "(no text)"),
 		cancel: cancel, wake: make(chan struct{}),
 	}
 	jobsMu.Lock()
@@ -154,6 +193,7 @@ func startJob(parent, question string) *job {
 		if msg := j.run(ctx); msg != "" && ctx.Err() == nil {
 			j.add("failed", msg)
 		}
+		j.record()
 		j.update(func() { j.done = true })
 		// For a browser that comes back soon
 		time.AfterFunc(10*time.Minute, func() {

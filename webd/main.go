@@ -99,10 +99,21 @@ func (n node) Markdown() template.HTML {
 	return template.HTML(b.String())
 }
 
+func readLog(rng string) (nodes []node, err error) {
+	cmd := exec.Command("sib", "log", "--json", rng)
+	cmd.Stderr = os.Stderr
+	out, err := cmd.Output()
+	if err == nil {
+		err = json.Unmarshal(out, &nodes)
+	}
+	return nodes, err
+}
+
 type view struct {
 	Nodes []node
 	Job   *job
-	Jobs  []*job
+	Jobs  []*job // running or failed
+	Past  []past
 }
 
 func (v view) Tip() string {
@@ -121,7 +132,7 @@ func (v view) Title() string {
 			}
 		}
 	}
-	if v.Job != nil && v.Job.Title != "" {
+	if v.Job != nil {
 		return v.Job.Title
 	}
 	return "sibwebd"
@@ -141,16 +152,16 @@ func show(w http.ResponseWriter, r *http.Request) {
 		rng = v.Job.latest()
 	}
 	if rng != "" {
-		cmd := exec.Command("sib", "log", "--json", rng)
-		cmd.Stderr = os.Stderr
-		out, err := cmd.Output()
-		if err != nil {
+		var err error
+		if v.Nodes, err = readLog(rng); err != nil {
 			http.Error(w, "sib log failed", http.StatusInternalServerError)
 			return
 		}
-		json.Unmarshal(out, &v.Nodes)
 	} else if v.Job == nil {
-		v.Jobs = listJobs()
+		v.Jobs = slices.DeleteFunc(listJobs(), func(j *job) bool {
+			return !j.Running() && !j.Failed()
+		})
+		v.Past = history()
 	}
 	page.ExecuteTemplate(w, "page", v)
 }
