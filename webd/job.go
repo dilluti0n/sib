@@ -34,11 +34,12 @@ type job struct {
 
 	cancel context.CancelFunc
 
-	mu     sync.Mutex
-	events []event // only grows
-	rest   []byte  // the start of a character cut by the last Write
-	done   bool
-	wake   chan struct{} // closed and replaced on change
+	mu      sync.Mutex
+	events  []event // from the last chain on, which has all before it
+	dropped int     // the number of events before those
+	rest    []byte  // the start of a character cut by the last Write
+	done    bool
+	wake    chan struct{} // closed and replaced on change
 }
 
 func (j *job) update(f func()) {
@@ -50,7 +51,13 @@ func (j *job) update(f func()) {
 }
 
 func (j *job) add(name, data string) {
-	j.update(func() { j.events = append(j.events, event{name, data}) })
+	j.update(func() {
+		if name == "chain" {
+			j.dropped += len(j.events)
+			j.events = nil
+		}
+		j.events = append(j.events, event{name, data})
+	})
 }
 
 // Write adds to the display. An event is text, so it ends at a character.
@@ -80,28 +87,24 @@ func (j *job) Running() bool {
 	return !j.done
 }
 
-// latest gives the last chain of the job, or the one it was asked on, and
-// the number of events before it.
-func (j *job) latest() (chain string, pos int) {
+// latest gives the last chain of the job, or the one it was asked on.
+func (j *job) latest() string {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	for i := len(j.events); i > 0; i-- {
-		if e := j.events[i-1]; e.name == "chain" {
-			return e.data, i - 1
-		}
+	if len(j.events) > 0 && j.events[0].name == "chain" {
+		return j.events[0].data
 	}
-	return j.Parent, 0
+	return j.Parent
 }
 
 // Link is the page of the last chain once the job is done, but that of the
 // job if there are errors to show, or no chain.
 func (j *job) Link() string {
-	chain, pos := j.latest()
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	n := len(j.events)
-	if j.done && n > 0 && j.events[pos].name == "chain" && j.events[n-1].name != "failed" {
-		return "/?r=" + chain
+	if j.done && n > 0 && j.events[0].name == "chain" && j.events[n-1].name != "failed" {
+		return "/?r=" + j.events[0].data
 	}
 	return "/?job=" + j.ID
 }
@@ -220,8 +223,7 @@ const pingInterval = 2 * time.Second
 
 // follow sends the events of a job as server-sent events, each with JSON
 // as its data, and then "done". The id of an event is the number of events
-// up to it, for a browser that connects again to go on from there. Others
-// start at the last chain, which has all that came before.
+// up to it, for a browser that connects again to go on from there.
 func follow(w http.ResponseWriter, r *http.Request) {
 	j := findJob(r.PathValue("id"))
 	if j == nil {
@@ -230,16 +232,13 @@ func follow(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
-	pos, err := strconv.Atoi(r.Header.Get("Last-Event-ID"))
-	if err != nil {
-		_, pos = j.latest()
-	}
+	pos, _ := strconv.Atoi(r.Header.Get("Last-Event-ID"))
 	ping := time.NewTicker(pingInterval)
 	defer ping.Stop()
 	for {
 		j.mu.Lock()
-		pos = max(0, min(pos, len(j.events)))
-		events, done, wake := j.events[pos:], j.done, j.wake
+		pos = max(j.dropped, min(pos, j.dropped+len(j.events)))
+		events, done, wake := j.events[pos-j.dropped:], j.done, j.wake
 		j.mu.Unlock()
 
 		var b bytes.Buffer

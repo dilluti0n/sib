@@ -55,9 +55,9 @@ html=$(curl -sS "$url/?r=$root..topic/a")
 assert_not_contains "$html" "id=\"$root\">" 'takes a range'
 assert_contains "$html" "id=\"$tip\">" 'a range ends at its tip'
 
-# Print all events of a job: the display as it is, others as "<name> <data>"
+# Print the events of a job: the display as it is, others as "<name> <data>"
 events() {
-    curl -sS -H 'Last-Event-ID: 0' "$url/job/$1" | awk '
+    curl -sS -m "${2:-10}" "$url/job/$1" | awk '
         /^event: / { name = substr($0, 8) }
         /^data: / { print name "\t" substr($0, 7) }
         /^$/ { name = "" }' | jq -Rrj 'split("\t") as [$name, $data] | $data | fromjson
@@ -69,12 +69,10 @@ ask() {
     events "$(curl -sS "$@")"
 }
 
-# The display, the new id and the errors, one after another
 head=$(sib rev-parse HEAD 2>&1 || :)
 answer=$(ask --data-binary 'more' "$url/?r=$tip")
 new=$(sed -n 's/^chain //p' <<<"$answer")
-assert_eq $'mock assistant\nchain '"$new"$'\ndone' "${answer% }" \
-    'ask streams the display, then gives the id'
+assert_contains "$answer" "chain $new"$'\ndone' 'ask gives the id'
 assert_eq "$tip" "$(sib rev-parse "$new~2")" 'ask continues the chain'
 assert_contains "$(curl -sS "$url/?r=$tip..$new")" 'mock assistant' 'the range has the new turns'
 assert_eq "$head" "$(sib rev-parse HEAD 2>&1 || :)" 'ask leaves HEAD alone'
@@ -94,7 +92,7 @@ assert_eq "unknown host: evil.example" "$(curl -sS -H 'Host: evil.example' "$url
     'nor read under its own name'
 
 
-# A job goes on without a reader, and can be read from its start or stopped
+# A job goes on without a reader, and can be read again or stopped
 wait_for() {
     local i
     for ((i = 0; i < 100; i++)); do
@@ -106,13 +104,13 @@ wait_for() {
 kill $webd
 wait $webd || :
 export GATE="$TMPDIR_ROOT/gate"
-MOCK_SEND_HOOK='echo $$ >"$GATE.pid"; while [ ! -e "$GATE" ]; do sleep 0.1; done' \
+MOCK_SEND_HOOK='echo early >&3; echo $$ >"$GATE.pid"; while [ ! -e "$GATE" ]; do sleep 0.1; done' \
     sibwebd -l "127.0.0.1:$port" &
 webd=$!
 curl -s --retry 10 --retry-connrefused --retry-delay 1 -o /dev/null "$url/"
 job=$(curl -sS --data-binary 'slow <q>' "$url/?r=$tip")
 wait_for test -s "$GATE.pid"
-curl -sS -m 0.3 "$url/job/$job" >/dev/null 2>&1 || :
+assert_eq early "$(events "$job" 0.5 2>/dev/null || :)" 'a job streams the display'
 html=$(curl -sS "$url/")
 assert_contains "${html#*</form>}" \
     "<a href=\"/?job=$job\"><b>running</b> slow &lt;q&gt;</a>" \
@@ -122,9 +120,9 @@ assert_contains "$html" "data-job=\"$job\" data-question=\"slow &lt;q&gt;\"" 'a 
 assert_contains "$html" "id=\"$tip\">" 'from the chain it was asked on'
 touch "$GATE"
 answer=$(events "$job")
-assert_contains "$answer" $'mock assistant\nchain ' 'a job outlives its reader'
-assert_eq "$answer" "$(events "$job")" 'and is read again from its start'
 new=$(sed -n 's/^chain //p' <<<"$answer")
+assert_contains "$answer" "chain $new"$'\ndone' 'a job outlives its reader'
+assert_eq "chain $new"$'\ndone ' "$(events "$job")" 'and keeps only what is not in the chain'
 assert_contains "$(curl -sS "$url/?job=$job")" "id=\"$new\">" 'a page of it has what is done already'
 assert_contains "$(curl -sS "$url/")" "<a href=\"/?r=$new\">slow &lt;q&gt;</a>" \
     'the index lists its chain once done'
@@ -133,7 +131,7 @@ rm "$GATE" "$GATE.pid"
 job=$(curl -sS --data-binary 'stop' "$url/")
 wait_for test -s "$GATE.pid"
 curl -sS -X POST "$url/job/$job/cancel"
-assert_eq 'done ' "$(events "$job")" 'a stopped job ends with no error'
+assert_eq $'early\ndone ' "$(events "$job")" 'a stopped job ends with no error'
 expect_fail 'and leaves no process' kill -0 "$(cat "$GATE.pid")"
 
 rm "$GATE.pid"

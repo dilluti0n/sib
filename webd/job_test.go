@@ -84,7 +84,7 @@ func TestJobTitle(t *testing.T) {
 
 func TestJobIDsThenError(t *testing.T) {
 	fakeSib(t, `echo one >&3; echo two >&3; echo bad >&2; exit 1`)
-	want := "<chain one><chain two><failed bad\n>"
+	want := "<chain two><failed bad\n>"
 	if got := finish(t, startJob("", "x")); got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
@@ -186,42 +186,56 @@ func TestFollow(t *testing.T) {
 	}
 
 	for last, want := range map[string]string{
-		"": two + done, "0": one + two + done, "1": two + done, "2": done, "9": done,
-		"-1": one + two + done, "x": two + done,
+		"": two + done, "1": two + done, "2": done, "9": done, "-1": two + done, "x": two + done,
 	} {
-		req, _ := http.NewRequestWithContext(ctx, "GET", url+j.ID, nil)
-		req.Header.Set("Last-Event-ID", last)
-		res, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		all, err := io.ReadAll(res.Body)
-		res.Body.Close()
-		if err != nil || string(all) != want {
-			t.Errorf("after %q: read %q, %v, want %q", last, all, err, want)
+		if got := followFrom(t, url+j.ID, last); got != want {
+			t.Errorf("after %q: read %q, want %q", last, got, want)
 		}
 	}
 }
 
-func TestFollowStartsAtLastChain(t *testing.T) {
+// followFrom reads a finished job as a browser that connects again.
+func followFrom(t *testing.T, url, last string) string {
+	t.Helper()
+	req, _ := http.NewRequest("GET", url, nil)
+	req.Header.Set("Last-Event-ID", last)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	all, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(all)
+}
+
+func TestChainDropsWhatItHas(t *testing.T) {
 	j, url := follower(t)
 	j.Parent = "parent"
 	io.WriteString(j, "one")
-	if chain, pos := j.latest(); chain != "parent" || pos != 0 {
-		t.Errorf("latest is %q, %d with no chain yet", chain, pos)
+	if got := j.latest(); got != "parent" {
+		t.Errorf("latest is %q with no chain yet", got)
 	}
 	j.add("chain", "old")
 	j.add("chain", "tip")
 	io.WriteString(j, "two")
 	j.update(func() { j.done = true })
-	if chain, pos := j.latest(); chain != "tip" || pos != 2 {
-		t.Errorf("latest is %q, %d", chain, pos)
+	if got := j.latest(); got != "tip" {
+		t.Errorf("latest is %q", got)
 	}
-	want := "event: chain\nid: 3\ndata: \"tip\"\n\n" +
-		"id: 4\ndata: \"two\"\n\nevent: done\nid: 4\ndata: \"\"\n\n"
-	got, err := io.ReadAll(get(t, context.Background(), url+j.ID).Body)
-	if err != nil || string(got) != want {
-		t.Errorf("read %q, %v, want %q", got, err, want)
+	if want := []event{{"chain", "tip"}, {"", "two"}}; !slices.Equal(j.events, want) {
+		t.Errorf("keeps %q, want %q", j.events, want)
+	}
+
+	two := "id: 4\ndata: \"two\"\n\nevent: done\nid: 4\ndata: \"\"\n\n"
+	all := "event: chain\nid: 3\ndata: \"tip\"\n\n" + two
+	// Also a browser that has only a part of what is dropped
+	for last, want := range map[string]string{"": all, "1": all, "2": all, "3": two} {
+		if got := followFrom(t, url+j.ID, last); got != want {
+			t.Errorf("after %q: read %q, want %q", last, got, want)
+		}
 	}
 }
 
@@ -233,7 +247,7 @@ func TestLink(t *testing.T) {
 		want   string
 	}{
 		{false, []event{chain}, "/?job=1"},
-		{true, []event{text, chain}, "/?r=tip"},
+		{true, []event{chain}, "/?r=tip"},
 		{true, []event{chain, text}, "/?r=tip"},
 		{true, []event{chain, failed}, "/?job=1"},
 		{true, []event{text}, "/?job=1"},
