@@ -126,8 +126,8 @@ assert_contains "$answer" $'mock assistant\nchain ' 'a job outlives its reader'
 assert_eq "$answer" "$(events "$job")" 'and is read again from its start'
 new=$(sed -n 's/^chain //p' <<<"$answer")
 assert_contains "$(curl -sS "$url/?job=$job")" "id=\"$new\">" 'a page of it has what is done already'
-assert_contains "$(curl -sS "$url/")" "<a href=\"/?job=$job\">slow &lt;q&gt;</a>" \
-    'the index still lists it once done'
+assert_contains "$(curl -sS "$url/")" "<a href=\"/?r=$new\">slow &lt;q&gt;</a>" \
+    'the index lists its chain once done'
 
 rm "$GATE" "$GATE.pid"
 job=$(curl -sS --data-binary 'stop' "$url/")

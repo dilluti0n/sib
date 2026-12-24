@@ -232,7 +232,7 @@ input.onkeydown = (e) => {
 <span class="preview">{{or .Preview .Trace.type}}</span></summary>
 {{template "trace" .}}</details>
 {{end}}{{end}}{{template "ask" .}}{{with .Jobs}}<nav>
-{{range .}}<a href="/?job={{.ID}}">
+{{range .}}<a href="{{.Link}}">
 {{- if .Running}}<b>running</b> {{end}}{{or .Title "(no text)"}}</a>
 {{end}}</nav>
 {{end}}</body>

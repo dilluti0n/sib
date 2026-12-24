@@ -225,6 +225,27 @@ func TestFollowStartsAtLastChain(t *testing.T) {
 	}
 }
 
+func TestLink(t *testing.T) {
+	chain, text, failed := event{"chain", "tip"}, event{"", "x"}, event{"failed", "x"}
+	for _, c := range []struct {
+		done   bool
+		events []event
+		want   string
+	}{
+		{false, []event{chain}, "/?job=1"},
+		{true, []event{text, chain}, "/?r=tip"},
+		{true, []event{chain, text}, "/?r=tip"},
+		{true, []event{chain, failed}, "/?job=1"},
+		{true, []event{text}, "/?job=1"},
+		{true, nil, "/?job=1"},
+	} {
+		j := &job{ID: "1", Parent: "parent", events: c.events, done: c.done}
+		if got := j.Link(); got != c.want {
+			t.Errorf("done %v, %q: got %q, want %q", c.done, c.events, got, c.want)
+		}
+	}
+}
+
 func TestFollowPings(t *testing.T) {
 	j, url := follower(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*pingInterval)

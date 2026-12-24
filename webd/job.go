@@ -93,6 +93,19 @@ func (j *job) latest() (chain string, pos int) {
 	return j.Parent, 0
 }
 
+// Link is the page of the last chain once the job is done, but that of the
+// job if there are errors to show, or no chain.
+func (j *job) Link() string {
+	chain, pos := j.latest()
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	n := len(j.events)
+	if j.done && n > 0 && j.events[pos].name == "chain" && j.events[n-1].name != "failed" {
+		return "/?r=" + chain
+	}
+	return "/?job=" + j.ID
+}
+
 var (
 	jobsMu sync.Mutex
 	jobs   []*job
