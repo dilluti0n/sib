@@ -166,7 +166,8 @@ try:
         open(os.environ['GATE'], 'w').close()
         wait('the end of the job', lambda: m.js('return !document.querySelector("form").hidden'))
         answer = 'return document.querySelector(".trace.assistant .text").textContent.trim()'
-        result.update(end=m.js(answer), end_error=errors(), address=m.js('return location.search'))
+        result.update(end=m.js(answer), end_error=errors(),
+                      title=m.js('return document.title'), address=m.js('return location.search'))
 finally:
     for c in reversed(children):
         c.terminate()
@@ -203,5 +204,7 @@ assert_eq 'early 한글 ' "$(get again)" 'and shows nothing twice'
 assert_eq 'mock assistant' "$(get end)" 'the answer comes in the end'
 assert_eq '' "$(get end_error)" 'with no error'
 assert_match "$(get address)" '^\?r=[0-9a-f]{40}$' 'and the address is that of the chain'
+address=$(get address)
+assert_eq "${address:3:8} question" "$(get title)" 'as is the hash in the title'
 
 test_done

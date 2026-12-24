@@ -112,6 +112,21 @@ func (v view) Tip() string {
 	return v.Nodes[len(v.Nodes)-1].Hash
 }
 
+// Title is the first question, as later ones may be just "yes".
+func (v view) Title() string {
+	for _, n := range v.Nodes {
+		if n.IsMessage() && n.Trace["role"] == "user" {
+			if title := oneLine(n.Trace["content"], 72); title != "" {
+				return title
+			}
+		}
+	}
+	if v.Job != nil && v.Job.Title != "" {
+		return v.Job.Title
+	}
+	return "sibwebd"
+}
+
 func show(w http.ResponseWriter, r *http.Request) {
 	var v view
 	// ?r= takes a <range>, which sib log takes; sib ask -p takes only a

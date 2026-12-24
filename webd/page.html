@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>sibwebd</title>
+<title>{{with .Tip}}{{slice . 0 8}} {{end}}{{.Title}}</title>
 <style>
 /* The browser picks text and page colors; these are translucent to suit both */
 :root { color-scheme: light dark; --line: #8886; --shade: #8882; }
@@ -144,6 +144,9 @@ async function ask(question, id) {
 	// The last error is stale once one asks again
 	document.querySelectorAll(".error, nav").forEach((e) => e.remove());
 	const turn = question ? show("user", question) : null;
+	// The title is the hash and the first question, as from the server
+	const first = tip ? document.title.slice(9) : question.trim().replace(/\s+/g, " ").slice(0, 72);
+	if (!tip) document.title = first;
 	let live = show("live", "");
 	form.hidden = true;
 	input.value = "";
@@ -159,6 +162,7 @@ async function ask(question, id) {
 		turn?.remove();
 		tip = id;
 		form.setAttribute("action", "/?r=" + tip);
+		document.title = tip.slice(0, 8) + " " + first;
 		live.remove();
 		live = show("live", "");
 	};
@@ -220,7 +224,7 @@ input.onkeydown = (e) => {
 </script>
 {{end}}
 
-{{define "page"}}{{template "top"}}{{range .Nodes}}{{if .IsMessage -}}
+{{define "page"}}{{template "top" .}}{{range .Nodes}}{{if .IsMessage -}}
 <div class="trace {{.Trace.role}}" id="{{.Hash}}">
 {{template "trace" .}}</div>
 {{else}}<details class="trace" id="{{.Hash}}"><summary>
