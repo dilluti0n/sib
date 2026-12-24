@@ -80,6 +80,19 @@ func (j *job) Running() bool {
 	return !j.done
 }
 
+// latest gives the last chain of the job, or the one it was asked on, and
+// the number of events before it.
+func (j *job) latest() (chain string, pos int) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	for i := len(j.events); i > 0; i-- {
+		if e := j.events[i-1]; e.name == "chain" {
+			return e.data, i - 1
+		}
+	}
+	return j.Parent, 0
+}
+
 var (
 	jobsMu sync.Mutex
 	jobs   []*job
@@ -194,7 +207,8 @@ const pingInterval = 2 * time.Second
 
 // follow sends the events of a job as server-sent events, each with JSON
 // as its data, and then "done". The id of an event is the number of events
-// up to it, for a browser that connects again to go on from there.
+// up to it, for a browser that connects again to go on from there. Others
+// start at the last chain, which has all that came before.
 func follow(w http.ResponseWriter, r *http.Request) {
 	j := findJob(r.PathValue("id"))
 	if j == nil {
@@ -203,7 +217,10 @@ func follow(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
-	pos, _ := strconv.Atoi(r.Header.Get("Last-Event-ID"))
+	pos, err := strconv.Atoi(r.Header.Get("Last-Event-ID"))
+	if err != nil {
+		_, pos = j.latest()
+	}
 	ping := time.NewTicker(pingInterval)
 	defer ping.Stop()
 	for {

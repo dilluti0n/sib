@@ -168,7 +168,7 @@ func TestFollow(t *testing.T) {
 	io.WriteString(j, "one\n")
 	read(t, first.Body, one)
 
-	// Another reader starts from the start, and may leave
+	// Another reader gets it too, and may leave
 	leave, left := context.WithCancel(ctx)
 	read(t, get(t, leave, url+j.ID).Body, one)
 	left()
@@ -186,8 +186,8 @@ func TestFollow(t *testing.T) {
 	}
 
 	for last, want := range map[string]string{
-		"": one + two + done, "1": two + done, "2": done, "9": done,
-		"-1": one + two + done, "x": one + two + done,
+		"": two + done, "0": one + two + done, "1": two + done, "2": done, "9": done,
+		"-1": one + two + done, "x": two + done,
 	} {
 		req, _ := http.NewRequestWithContext(ctx, "GET", url+j.ID, nil)
 		req.Header.Set("Last-Event-ID", last)
@@ -200,6 +200,28 @@ func TestFollow(t *testing.T) {
 		if err != nil || string(all) != want {
 			t.Errorf("after %q: read %q, %v, want %q", last, all, err, want)
 		}
+	}
+}
+
+func TestFollowStartsAtLastChain(t *testing.T) {
+	j, url := follower(t)
+	j.Parent = "parent"
+	io.WriteString(j, "one")
+	if chain, pos := j.latest(); chain != "parent" || pos != 0 {
+		t.Errorf("latest is %q, %d with no chain yet", chain, pos)
+	}
+	j.add("chain", "old")
+	j.add("chain", "tip")
+	io.WriteString(j, "two")
+	j.update(func() { j.done = true })
+	if chain, pos := j.latest(); chain != "tip" || pos != 2 {
+		t.Errorf("latest is %q, %d", chain, pos)
+	}
+	want := "event: chain\nid: 3\ndata: \"tip\"\n\n" +
+		"id: 4\ndata: \"two\"\n\nevent: done\nid: 4\ndata: \"\"\n\n"
+	got, err := io.ReadAll(get(t, context.Background(), url+j.ID).Body)
+	if err != nil || string(got) != want {
+		t.Errorf("read %q, %v, want %q", got, err, want)
 	}
 }
 

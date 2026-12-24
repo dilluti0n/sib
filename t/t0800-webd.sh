@@ -55,9 +55,9 @@ html=$(curl -sS "$url/?r=$root..topic/a")
 assert_not_contains "$html" "id=\"$root\">" 'takes a range'
 assert_contains "$html" "id=\"$tip\">" 'a range ends at its tip'
 
-# Print the events of a job: the display as it is, others as "<name> <data>"
+# Print all events of a job: the display as it is, others as "<name> <data>"
 events() {
-    curl -sS "$url/job/$1" | awk '
+    curl -sS -H 'Last-Event-ID: 0' "$url/job/$1" | awk '
         /^event: / { name = substr($0, 8) }
         /^data: / { print name "\t" substr($0, 7) }
         /^$/ { name = "" }' | jq -Rrj 'split("\t") as [$name, $data] | $data | fromjson
@@ -124,6 +124,8 @@ touch "$GATE"
 answer=$(events "$job")
 assert_contains "$answer" $'mock assistant\nchain ' 'a job outlives its reader'
 assert_eq "$answer" "$(events "$job")" 'and is read again from its start'
+new=$(sed -n 's/^chain //p' <<<"$answer")
+assert_contains "$(curl -sS "$url/?job=$job")" "id=\"$new\">" 'a page of it has what is done already'
 assert_contains "$(curl -sS "$url/")" "<a href=\"/?job=$job\">slow &lt;q&gt;</a>" \
     'the index still lists it once done'
 

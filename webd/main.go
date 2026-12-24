@@ -138,7 +138,7 @@ func show(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
 		}
-		rng = v.Job.Parent
+		rng, _ = v.Job.latest()
 	}
 	if rng != "" {
 		cmd := exec.Command("sib", "log", "--json", rng)
