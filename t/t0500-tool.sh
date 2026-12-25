@@ -22,10 +22,12 @@ printf '[%s]\n' "$PLM_TOOLS"
 EOF
 chmod +x "$RUNTIME/sib-tools-probe"
 
-# The backend is another sib, which must not fill it in again
+# The backend is another sib, which must not fill it in again. Keep it out
+# of the $(...) below: bash 3.2 brace-expands the jq object there.
+probe_cmd='cat >/dev/null
+    sib tools-probe | jq -Rc "{type: \"message\", role: \"assistant\", content: .}"'
 assert_eq "[]" \
-    "$(printf q | PLM_TOOLS= SIB_API_CMD='cat >/dev/null
-        sib tools-probe | jq -Rc "{type: \"message\", role: \"assistant\", content: .}"' \
+    "$(printf q | PLM_TOOLS= SIB_API_CMD=$probe_cmd \
         sib ask -nK -i 4 4>&1 >/dev/null | tail -n 1 | { read -r id; sib show "$id:content"; })" \
     "sib ask keeps an empty PLM_TOOLS for its backend"
 
