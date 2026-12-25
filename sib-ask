@@ -28,7 +28,8 @@ usage: ${NAME} [-nKrcjh] [-i <fd>] [-p <chain-ish>] [-m <model>]
 Function calls are answered with \`sib tool run' until the model
 replies with a message. Exit status is 10 when a function_call is
 left because its tool cannot run.
-Tools are read from the JSON file PLM_TOOLS (config sib.tools);
+Tools are read from the JSON file PLM_TOOLS (config sib.tools).
+An empty PLM_TOOLS sends none.
 PLM_TOOL_CHOICE sets tool_choice.
 EOF
 }

@@ -14,6 +14,21 @@ printf '%s' '[{"type":"function","name":"f","parameters":{"type":"object","prope
 sib config set sib.tools "$tools_file"
 assert_contains "$(env -u PLM_TOOLS sib status)" "Tools:    $tools_file" \
     "sib.tools configuration sets PLM_TOOLS"
+assert_eq "" "$(PLM_TOOLS= sib status | grep Tools: || :)" \
+    "an empty PLM_TOOLS overrides sib.tools"
+
+cat >"$RUNTIME/sib-tools-probe" <<'EOF'
+#!/usr/bin/env bash
+printf '[%s]\n' "$PLM_TOOLS"
+EOF
+chmod +x "$RUNTIME/sib-tools-probe"
+
+# The backend is another sib, which must not fill it in again
+assert_eq "[]" \
+    "$(printf q | PLM_TOOLS= SIB_API_CMD='cat >/dev/null
+        sib tools-probe | jq -Rc "{type: \"message\", role: \"assistant\", content: .}"' \
+        sib ask -nK -i 4 4>&1 >/dev/null | tail -n 1 | { read -r id; sib show "$id:content"; })" \
+    "sib ask keeps an empty PLM_TOOLS for its backend"
 sib config unset sib.tools
 
 expect_fail "sib ask rejects -r with -j" sib ask -r -j
