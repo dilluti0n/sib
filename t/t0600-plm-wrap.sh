@@ -97,17 +97,17 @@ tools_file="$TMPDIR_ROOT/tools.json"
 printf '%s' '[{"type":"function","name":"f","parameters":{"type":"object","properties":{}}}]' >"$tools_file"
 
 tool_request=$(printf '%s\n' '{"type":"message","role":"user","content":"q"}' |
-    PLM_MODEL=m PLM_USE_STREAM=false PLM_TOOLS="$tools_file" "$PLM_WRAP" -f plm -t request)
+    PLM_MODEL=m PLM_USE_STREAM=false PLM_TOOLS="$TMPDIR_ROOT" "$PLM_WRAP" -f plm -t request)
 
 assert_eq "$(jq -c . "$tools_file")" "$(jq -c .tools <<<"$tool_request")" \
-    "plm-wrap passes PLM_TOOLS verbatim as tools"
+    "plm-wrap reads tools.json from PLM_TOOLS"
 
 assert_eq "null" \
     "$(printf '%s\n' '{"content":"q"}' |
         PLM_MODEL=m PLM_USE_STREAM=false "$PLM_WRAP" -f plm -t request | jq -c .tools)" \
     "plm-wrap omits tools when PLM_TOOLS is unset"
 
-printf '{}' >"$TMPDIR_ROOT/bad-tools.json"
+printf '{}' >"$tools_file"
 assert_eq "false" "$(jq -c .store <<<"$tool_request")" \
     "plm-wrap sends store false"
 
@@ -117,12 +117,13 @@ assert_eq '{"summary":"auto"}' "$(jq -c .reasoning <<<"$tool_request")" \
 expect_input_fail \
     "plm-wrap rejects tools that are not an array" \
     '{"content":"q"}' \
-    env PLM_MODEL=m PLM_USE_STREAM=false PLM_TOOLS="$TMPDIR_ROOT/bad-tools.json" \
+    env PLM_MODEL=m PLM_USE_STREAM=false PLM_TOOLS="$TMPDIR_ROOT" \
     "$PLM_WRAP" -f plm -t request
 
+rm "$tools_file"
 err=$({ yes '{"content":"q"}' | head -n 100000 |
         PLM_MODEL=m PLM_TOOLS="$TMPDIR_ROOT" "$PLM_WRAP" -f plm -t request >/dev/null; } 2>&1) || :
-assert_eq "err: $TMPDIR_ROOT: cannot read tools" "$err" \
+assert_eq "err: $tools_file: cannot read tools" "$err" \
     "plm-wrap reports an unreadable PLM_TOOLS in one line"
 
 expect_input_fail \

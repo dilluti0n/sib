@@ -157,6 +157,7 @@ expect_fail 'the jobs end with the server' kill -0 "$(cat "$GATE.pid")"
 
 # The tool and the API command each leave a process that holds a pipe of the
 # job open. The tool runs once, so the next call fails
+sib config set sib.tools "$SIB_DIR/tools"
 mkdir -p "$SIB_DIR/tools"
 cat >"$SIB_DIR/tools/f" <<'EOF'
 #!/usr/bin/env bash

@@ -116,13 +116,16 @@ selected vendor's command.
 Tools
 -----
 
-The model can call tools once ``sib.tools`` names a JSON file that
-defines them. ``sib ask`` runs a call as ``$SIB_DIR/tools/<name>``,
-without asking you first. ``tools`` in the source has one that
-runs bash::
+``sib.tools`` names a directory. Sib reads ``tools.json`` there and runs
+``<name>`` from the same directory without asking you first. If you used
+to name the JSON file, set its directory instead::
 
-    cp -R tools ~/.sib
-    sib config set sib.tools '~/.sib/tools/tools.json'
+    sib config set sib.tools '~/.sib/tools'
+
+``PLM_TOOLS`` overrides the directory for one command. An empty value
+disables tools::
+
+    echo 'Summarize the conversation' | PLM_TOOLS= sib ask
 
 Ask
 ---

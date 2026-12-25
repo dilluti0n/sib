@@ -5,7 +5,6 @@
 set -euo pipefail
 
 NAME="$(basename -- "$0")"
-TOOL_DIR="$SIB_DIR/tools"
 
 die() {
     [ $? -ne 141 ] || exit 141  # reader closed the pipe (SIGPIPE)
@@ -22,7 +21,7 @@ usage: ${NAME} pending [<chain-ish>]
   pending  Print function_call items on <chain-ish> (default HEAD)
            that have no function_call_output with the same call_id
   run      Read function_call items from stdin, run
-           \$SIB_DIR/tools/<name> for each with the arguments on stdin,
+           \$PLM_TOOLS/<name> for each with the arguments on stdin,
            and print function_call_output items
   answer   Read function_call items from stdin, and print a
            function_call_output item with <content> for each
@@ -57,15 +56,16 @@ cmd_run() {
         name=$(jq -r 'select(.type == "function_call") | .name // empty' <<<"$call") ||
             die "invalid input: $call"
         [[ -n $name ]] || die "not a function_call: $call"
+        [[ -n ${PLM_TOOLS:-} ]] || die 'no tools configured'
         # prevent ../../../bin/sh
-        [[ $name != */* && -f $TOOL_DIR/$name && -x $TOOL_DIR/$name ]] ||
-            die "no such tool: $TOOL_DIR/$name"
+        [[ $name != */* && -f $PLM_TOOLS/$name && -x $PLM_TOOLS/$name ]] ||
+            die "no such tool: $PLM_TOOLS/$name"
     done
 
     for call in ${calls[@]+"${calls[@]}"}; do
         name=$(jq -r .name <<<"$call")
         id=$(jq -r .call_id <<<"$call")
-        out=$(jq -j '.content // ""' <<<"$call" | "$TOOL_DIR/$name" 2>&1) || :
+        out=$(jq -j '.content // ""' <<<"$call" | "$PLM_TOOLS/$name" 2>&1) || :
         jq -nc --arg id "$id" --arg out "$out" \
             '{type: "function_call_output", call_id: $id, content: $out}'
     done

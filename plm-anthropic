@@ -17,7 +17,7 @@ request() {
         tools=$(jq -ce 'if type == "array" then map(
             if .type != "function" then error("unsupported tool type")
             else {name, description, input_schema:.parameters} | del(.[] | nulls) end)
-            else error("tools must be an array") end' -- "$PLM_TOOLS") || return 1
+            else error("tools must be an array") end' -- "$PLM_TOOLS/tools.json") || return 1
     fi
     jq -sc --arg model "$PLM_MODEL" --argjson tools "$tools" \
         --argjson max "${PLM_MAX_TOKENS:-4096}" --argjson stream "${PLM_USE_STREAM:-true}" \

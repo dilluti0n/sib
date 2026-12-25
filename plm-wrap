@@ -78,10 +78,11 @@ plm_to_request() {
     input=$(cat)
 
     if [[ -n ${PLM_TOOLS:-} ]]; then
-        [[ -f $PLM_TOOLS && -r $PLM_TOOLS ]] || die "$PLM_TOOLS: cannot read tools"
-        tools=$(jq -c . -- "$PLM_TOOLS") || die "$PLM_TOOLS: cannot read tools"
+        local file=$PLM_TOOLS/tools.json
+        [[ -f $file && -r $file ]] || die "$file: cannot read tools"
+        tools=$(jq -c . -- "$file") || die "$file: cannot read tools"
         jq -e 'type == "array"' >/dev/null <<<"$tools" ||
-            die "$PLM_TOOLS: tools must be a JSON array"
+            die "$file: tools must be a JSON array"
     fi
 
     # TODO: configure this

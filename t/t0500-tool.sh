@@ -8,11 +8,10 @@ test_description='sib tool, ask -j and bundled tools'
 
 sib init >/dev/null 2>&1
 
-tools_file="$TMPDIR_ROOT/tools.json"
-printf '%s' '[{"type":"function","name":"f","parameters":{"type":"object","properties":{}}}]' >"$tools_file"
-
-sib config set sib.tools "$tools_file"
-assert_contains "$(env -u PLM_TOOLS sib status)" "Tools:    $tools_file" \
+tools="$TMPDIR_ROOT/test tools"
+mkdir "$tools"
+sib config set sib.tools "$tools"
+assert_contains "$(env -u PLM_TOOLS sib status)" "Tools:    $tools" \
     "sib.tools configuration sets PLM_TOOLS"
 assert_eq "" "$(PLM_TOOLS= sib status | grep Tools: || :)" \
     "an empty PLM_TOOLS overrides sib.tools"
@@ -29,7 +28,6 @@ assert_eq "[]" \
         sib tools-probe | jq -Rc "{type: \"message\", role: \"assistant\", content: .}"' \
         sib ask -nK -i 4 4>&1 >/dev/null | tail -n 1 | { read -r id; sib show "$id:content"; })" \
     "sib ask keeps an empty PLM_TOOLS for its backend"
-sib config unset sib.tools
 
 expect_fail "sib ask rejects -r with -j" sib ask -r -j
 
@@ -73,12 +71,15 @@ assert_eq $'call_9\ncall_8\nmock assistant' \
     "$(sib rev-jsonl HEAD | tail -n 3 | jq -r '.call_id // .content')" \
     "sib ask -j keeps input order and appends the response"
 
-mkdir -p "$SIB_DIR/tools"
-cat >"$SIB_DIR/tools/echo_args" <<'EOF'
+cat >"$tools/echo_args" <<'EOF'
 #!/usr/bin/env bash
 printf 'got:'; cat; echo err >&2; exit 3
 EOF
-chmod +x "$SIB_DIR/tools/echo_args"
+chmod +x "$tools/echo_args"
+
+expect_input_fail "an empty PLM_TOOLS prevents tool execution" \
+    '{"type":"function_call","call_id":"c1","name":"echo_args","content":"{}"}' \
+    env PLM_TOOLS= sib tool run
 
 assert_json_eq \
     '{"type":"function_call_output","call_id":"c1","content":"got:{\"a\":1}err"}' \
@@ -113,10 +114,13 @@ assert_eq "" \
 assert_eq "" "$(sib tool run </dev/null)" \
     "tool run prints nothing for no calls"
 
+sib config unset sib.tools
+mkdir -p "$SIB_DIR/tools"
 printf '[]' >"$SIB_DIR/tools/tools.json"
 assert_eq "" "$(env -u PLM_TOOLS sib status | grep Tools: || :)" \
     "sib does not use a tools.json that is not configured"
 rm -f "$SIB_DIR/tools/tools.json"
+sib config set sib.tools "$tools"
 
 bash_tool=$SOURCE_DIR/tools/bash
 assert_eq "ok" \
@@ -182,11 +186,11 @@ expect_input_fail "tool answer rejects what is not a call" '{"type":"message","c
     sib tool answer x
 
 # A tool moves HEAD away, as another sib ask would
-cat >"$SIB_DIR/tools/move_head" <<'EOF'
+cat >"$tools/move_head" <<'EOF'
 #!/usr/bin/env bash
 sib update-ref HEAD "$OTHER_CHAIN"
 EOF
-chmod +x "$SIB_DIR/tools/move_head"
+chmod +x "$tools/move_head"
 other=$(printf '%s\n' '{"type":"message","role":"user","content":"other"}' | sib chain-jsonl)
 status=0
 err=$(printf 'use a tool' |
@@ -203,11 +207,11 @@ assert_eq $'message\nfunction_call\nfunction_call_output' \
     "sib ask chains the tool output on its call even if HEAD moved"
 
 # An unterminated OSC would eat the terminal output after it
-cat >"$SIB_DIR/tools/osc" <<'EOF'
+cat >"$tools/osc" <<'EOF'
 #!/usr/bin/env bash
 printf 'x\033]99;\ty\177'
 EOF
-chmod +x "$SIB_DIR/tools/osc"
+chmod +x "$tools/osc"
 ask_out=$(printf 'use a tool' |
     MOCK_FC_NAME=osc MOCK_FUNCTION_CALL_ONCE="$TMPDIR_ROOT/fc-osc" sib ask -n 2>/dev/null)
 assert_contains "$ask_out" 'function_call_output: x^[]99; y^?' \
