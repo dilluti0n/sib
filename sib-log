@@ -6,24 +6,27 @@ set -euo pipefail
 
 usage() {
     cat <<EOF
-usage: sib log [--oneline] [--json|--jsonl|--graph] [--all] [--refs-only] [<range>...]
-  Show chains with HEAD and saved names, root first (default HEAD)
+usage: sib log [--oneline] [--json|--jsonl|--graph] [--all] [--remotes] [--refs-only] [<range>...]
+  Show chains with HEAD, saved and remote names, root first (default HEAD)
   --oneline    Show short hash and summary; omit trace in JSON
   --json       Emit an array of {hash,parent,names,head,summary,trace}
   --jsonl      Emit the same nodes one per line
   --graph      Draw forks with one compact line per chain
   --all        Include all saved conversations and HEAD
+  --remotes    Include all remote conversations; with --refs-only,
+               count remote names as saved
   --refs-only  Only show chains with saved names (default range: --all)
   -h           Show this help
 EOF
 }
 
-mode=text oneline=false all=false refs_only=false
+mode=text oneline=false all=false remotes=false refs_only=false
 while (($#)); do
     case $1 in
         -h|--help) usage; exit 0 ;;
         --oneline) oneline=true ;;
         --all) all=true ;;
+        --remotes) remotes=true ;;
         --refs-only) refs_only=true ;;
         --json|--jsonl|--graph)
             if [[ $mode != text ]]; then usage >&2; exit 1; fi
@@ -36,12 +39,16 @@ while (($#)); do
 done
 
 refs=$(sib ls-refs refs/conv/)
+rrefs=$(sib ls-refs refs/remotes/)
 head=$(sib git rev-parse --verify -q HEAD) || head=
 if $all || { $refs_only && (($# == 0)); }; then
     set -- --glob=refs/conv/ "$@"
     [[ -z $head ]] || set -- HEAD "$@"
-elif (($# == 0)); then
+elif (($# == 0)) && ! $remotes; then
     set -- HEAD
+fi
+if $remotes; then
+    set -- --glob=refs/remotes/ "$@"
 fi
 
 # Freeze the walk before reading traces so moving a ref cannot shift the
@@ -58,7 +65,7 @@ if $refs_only; then
                 else print
                 nearest[$1]=$1
             } else nearest[$1]=nearest[$3]
-        }' <(printf '%s\n' "$refs") - <<<"$ids")
+        }' <(printf '%s\n' "$refs"; ! $remotes || printf '%s\n' "$rrefs") - <<<"$ids")
 fi
 traces() {
     [[ -n $ids ]] || return 0
@@ -69,7 +76,8 @@ traces() {
 rows() {
     traces | jq -nrc --arg mode "$mode" --argjson brief "$oneline" \
                 --arg head "$head" --rawfile ids <(printf '%s' "$ids") \
-                --rawfile refs <(printf '%s' "$refs") "$(<"$(dirname -- "${BASH_SOURCE[0]}")/vis.jq")"'
+                --rawfile refs <(printf '%s' "$refs") --rawfile rrefs <(printf '%s' "$rrefs") \
+                "$(<"$(dirname -- "${BASH_SOURCE[0]}")/vis.jq")"'
         def line1:
             first(split("\n")[] | gsub("[\t\r]"; " ") | sub("^ +| +$"; ""; "g")
                 | select(. != "")) // "";
@@ -92,11 +100,14 @@ rows() {
             (if has("content") then "\n" + .content else "" end);
 
         ($ids | split("\n")) as $ids |
-        (reduce ($refs | split("\n")[] | split(" ")) as [$ref,$id]
-            ({}; .[$id] += [($ref | ltrimstr("refs/conv/"))])) as $names |
+        def labels($list; $prefix):
+            reduce ($list | split("\n")[] | select(. != "") | split(" ")) as [$ref,$id]
+                ({}; .[$id] += [($ref | ltrimstr($prefix))]);
+        labels($refs; "refs/conv/") as $names |
+        labels($rrefs; "") as $remotes |
         foreach inputs as $t (-1; . + 1;
             ($ids[.] | split(" ")) as [$hash,$short,$p] |
-            ($names[$hash] // []) as $labels |
+            (($names[$hash] // []) + ($remotes[$hash] // [])) as $labels |
             ([(if $hash == $head then "HEAD" else empty end), $labels[]]
                 | if length == 0 then "" else " (" + join(", ") + ")" end) as $decor |
             if $mode == "text" then

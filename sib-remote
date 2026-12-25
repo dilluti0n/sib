@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# Copyright 2026 Hee-Suk Kim <hskim@dilluti0n.com>
+# SPDX-License-Identifier: GPL-3.0-only
+
+set -euo pipefail
+
+die() {
+    [ $? -ne 141 ] || exit 141  # reader closed the pipe (SIGPIPE)
+    [ $# -eq 0 ] || echo fatal: "$@" >&2
+    exit 1
+}
+
+usage() {
+    cat <<EOF
+usage: sib remote add <remote> <url>
+       sib remote [<git-remote-args>...]
+       sib fetch <remote>
+       sib fetch <remote>/<name> [<name2>]
+       sib fetch <remote>/<hash> [<name2>]
+       sib push [-f] <remote> <chain-ish> [<name>]
+
+  add      Add <remote> at <url>
+  fetch    Fetch all or one of <remote>, print the chain, save it as <name2>
+  push     Store <chain-ish> as <name> or its saved name, -f to overwrite
+EOF
+}
+
+# Run git so that refs/remotes/ keeps a reflog even in a bare store
+rgit() {
+    sib git -c core.logAllRefUpdates=true "$@"
+}
+
+# The namespace conversations of remote $1 are in, from its fetch refspec.
+# Call it outside $(...), where die would leave only the subshell.
+namespace() {
+    local spec src
+    while IFS= read -r spec; do
+        spec=${spec#+}
+        src=${spec%%:*}
+        if [[ ${spec#*:} == "refs/remotes/$1/*" && $src == refs/*/\* ]]; then
+            ns=${src%\*}
+            return 0
+        fi
+    done < <(sib git config --get-all "remote.$1.fetch" || :)
+    die "remote $1 has no refspec to refs/remotes/$1/*; add it with sib remote add"
+}
+
+is_remote() {
+    sib git remote | grep -qxF -- "$1"
+}
+
+# Split <remote>/<rest> into $remote and $rest. A remote name has no /,
+# so refs/remotes/<remote>/ of two remotes never overlap.
+split() {
+    remote=${1%%/*}
+    rest=${1#*/}
+    if [[ $1 != */?* ]] || ! is_remote "$remote"; then
+        die "not <remote>/<name>: $1"
+    fi
+}
+
+cmd_add() {
+    [[ $# -eq 2 ]] || { usage >&2; exit 1; }
+    [[ $1 != */* ]] || die "a remote name cannot contain /: $1"
+    sib git remote add "$1" "$2" || die
+    sib git config --replace-all "remote.$1.fetch" "+refs/conv/*:refs/remotes/$1/*"
+    sib git config "remote.$1.tagOpt" --no-tags
+}
+
+cmd_fetch() {
+    local remote rest name base chain ns
+    [[ $# -ge 1 && $# -le 2 ]] || { usage >&2; exit 1; }
+
+    if [[ $# -eq 1 ]] && is_remote "$1"; then
+        namespace "$1"
+        rgit fetch --no-tags --no-prune "$1" || die "cannot fetch $1"
+        return
+    fi
+
+    split "$1"
+    name=$rest
+    sib git check-ref-format "refs/conv/$name" || die "invalid name: $name"
+
+    if [[ $name =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
+        rgit fetch --no-tags --no-write-fetch-head "$remote" "$name" ||
+            die "cannot fetch $name from $remote; is it on a conversation there?"
+        base=$name
+    else
+        base=refs/remotes/$remote/$name
+        namespace "$remote"
+        rgit fetch --no-tags --no-prune --no-write-fetch-head "$remote" \
+             "+$ns$name:$base" || {
+            [[ ! $name =~ ^[0-9a-f]{4,39}$ ]] ||
+                echo 'hint: a remote cannot expand a short hash; use the full one' >&2
+            die "cannot fetch $name from $remote"
+        }
+    fi
+
+    chain=$(sib rev-parse "$base") || die
+    [[ $# -lt 2 ]] || sib save "$2" "$chain" || die
+    echo "$chain"
+}
+
+cmd_push() {
+    local force= chain name ref ns
+    if [[ ${1-} == -f ]]; then
+        force=+
+        shift
+    fi
+    [[ $# -eq 2 || $# -eq 3 ]] || { usage >&2; exit 1; }
+    is_remote "$1" || die "no such remote: $1"
+
+    chain=$(sib rev-parse "$2") || die
+    if [[ $# -eq 3 ]]; then
+        name=$3
+    elif ref=$(sib rev-parse --ref "$2" 2>/dev/null) && [[ $ref == refs/conv/* ]] &&
+             sib show-ref "$ref" >/dev/null 2>&1; then
+        name=${ref#refs/conv/}
+    else
+        die "$2 is not a saved name; give <name>"
+    fi
+    sib git check-ref-format "refs/conv/$name" || die "invalid name: $name"
+    namespace "$1"
+    rgit push "$1" "$force$chain:$ns$name" || die "cannot push to $1"
+}
+
+cmd=${0##*/sib-}
+if [[ $cmd == remote ]]; then
+    case ${1-} in
+        -h|--help) usage; exit 0 ;;
+        add) shift; cmd_add "$@" ;;
+        *) sib git remote "$@" ;;
+    esac
+else
+    case ${1-} in
+        -h|--help) usage; exit 0 ;;
+    esac
+    "cmd_$cmd" "$@"
+fi
