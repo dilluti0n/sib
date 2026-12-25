@@ -16,7 +16,6 @@ openai() {
         echo 'sib plm openai: empty response' >&2
         exit 1
     fi
-    [[ -z ${SIB_DEBUG:-} ]] || echo "sib plm openai: res: $res" >&2
     plm-wrap -f response -t plm <<<"$res"
 }
 
