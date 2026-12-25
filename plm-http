@@ -59,7 +59,7 @@ curl -sS -N -i --suppress-connect-headers -H @<(headers) \
     while IFS= read -r line; do
         line=${line%$'\r'}
         case $line in
-            HTTP/*)         status=${line#* }; status=${status%% *}; head= ;;
+            HTTP/*)         status=${line#* }; status=${status%% *}; ctype= head= ;;
             content-type:*) ctype=${line#*:}; ctype=${ctype# } ;;
             '')             [[ $status == 1* ]] || break; continue ;;
         esac
@@ -76,10 +76,20 @@ curl -sS -N -i --suppress-connect-headers -H @<(headers) \
         exit 1
     fi
 
+    # Codex can omit Content-Type. Recognize an SSE field on the first
+    # line, then replay it without changing the headers saved by -D.
+    first=
+    if [[ -z $ctype ]]; then
+        IFS= read -r first && first+=$'\n'
+        case $first in
+            event:*|data:*) ctype=text/event-stream ;;
+        esac
+    fi
     case $ctype in
         application/json* | text/event-stream*) ;;
         *)
             echo "unexpected content-type: ${ctype:-(none)}" >&2
+            printf %s "$first" >&2
             cat >&2
             echo >&2
             exit 1
@@ -87,5 +97,6 @@ curl -sS -N -i --suppress-connect-headers -H @<(headers) \
     esac
 
     [[ -z $dump ]] || printf %s "$head" >"$dump" || exit
+    printf %s "$first" || exit
     exec cat
 }

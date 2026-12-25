@@ -36,6 +36,20 @@ expect_fail 'refuses an unexpected media type' plm-http </dev/null
 assert_contains "$(plm-http </dev/null 2>&1)" '<p>login</p>' \
     'reports the body of an unexpected media type'
 
+stream=$'event: response.created\r\ndata: {"type":"response.created"}\r\n\r\n'
+printf 'HTTP/2 200\r\n\r\n%s' "$stream" >"$FIX/response"
+plm-http -D "$FIX/dump" </dev/null >"$FIX/body"
+cmp <(printf %s "$stream") "$FIX/body" || fail 'changed the response body'
+pass 'preserves a Codex stream without Content-Type'
+assert_eq 'HTTP/2 200' "$(<"$FIX/dump")" 'does not invent a Content-Type in the header dump'
+printf 'HTTP/2 200\r\n\r\ndata: x\n' >"$FIX/response"
+assert_eq 'data: x' "$(plm-http </dev/null)" 'accepts a stream starting with data'
+printf 'HTTP/2 200\r\n\r\n<html>login</html>\n' >"$FIX/response"
+expect_fail 'rejects untyped HTML' plm-http </dev/null
+assert_contains "$(plm-http </dev/null 2>&1)" '<html>login</html>' 'reports the inspected line on failure'
+printf 'HTTP/2 200\r\nContent-Type: text/html\r\n\r\n%s' "$stream" >"$FIX/response"
+expect_fail 'never overrides an explicit media type' plm-http </dev/null
+
 : >"$FIX/response"
 assert_contains "$(plm-http </dev/null 2>&1)" 'no HTTP response' 'notices a missing response'
 
