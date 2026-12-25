@@ -11,7 +11,7 @@ like any git ref.
         'printf "Authorization: Bearer %s\n" "$OPENAI_API_KEY"'
 
 Requires bash >= 3.2, git >= 2.33, [jq](https://jqlang.org/) >= 1.6,
-curl, awk and coreutils.
+curl, awk and coreutils, and Go >= 1.22 to build.
 
 - Setup (vendors, auth): [Documentation/Setup.rst](./Documentation/Setup.rst)
 - Tutorial, and why: [Documentation/Tutorial.rst](./Documentation/Tutorial.rst)
@@ -31,6 +31,7 @@ curl, awk and coreutils.
     sib save eva                  # name it
     sib switch -f eva             # keep eva moving with sib ask
     sib status
+    sibwebd                       # read it in the browser, and ask
 
     sib <cmd> -h
 

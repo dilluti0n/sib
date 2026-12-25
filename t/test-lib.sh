@@ -10,6 +10,9 @@
 #   TEST_KEEP=1   keep the test directory
 #   SIB_TEST_PYTHON=true
 #                 fail without python3, instead of skipping
+#   SIB_TEST_DOCKER=true
+#                 run the tests that need docker, which are slow and build
+#                 an image, too
 #
 
 set -Eeuo pipefail

@@ -2,7 +2,7 @@ Setup
 =====
 
 Dependencies are bash >= 3.2, git >= 2.33, `jq <https://jqlang.org/>`__
->= 1.6, curl, awk and coreutils.
+>= 1.6, curl, awk and coreutils, and Go >= 1.22 to build.
 
 Install
 -------

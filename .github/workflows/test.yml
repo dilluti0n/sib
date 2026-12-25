@@ -19,7 +19,10 @@ jobs:
         # Old git releases, which ubuntu-latest does not cover
         image: ['debian:bookworm', 'ubuntu:24.04']
     runs-on: ubuntu-latest
-    container: ${{ matrix.image }}
+    container:
+      image: ${{ matrix.image }}
+      # An init to reap orphans on t0800
+      options: --init
     steps:
       - name: Install dependencies
         run: |
@@ -29,9 +32,22 @@ jobs:
 
       - uses: actions/checkout@v7
 
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache-dependency-path: webd/go.sum
+
+      # The runner gives the container its docker socket, but no client. The
+      # one of bookworm may be too old for the daemon
+      - name: Install the docker client
+        run: |
+          curl -fsSL https://download.docker.com/linux/static/stable/x86_64/docker-29.10.2.tgz |
+              tar -xz -C /usr/local/bin --strip-components=1 docker/docker
+
       - run: git --version && make -k test
         env:
           SIB_TEST_PYTHON: true
+          SIB_TEST_DOCKER: true
 
   macos:
     name: macos (bash 3.2)
@@ -47,6 +63,11 @@ jobs:
 
       - name: Install dependencies
         run: command -v jq || brew install jq
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache-dependency-path: webd/go.sum
 
       - run: bash --version && make -k test
 
@@ -74,6 +95,11 @@ jobs:
           fi
           # make install runs git describe as root
           sudo git config --system --add safe.directory '*'
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache-dependency-path: webd/go.sum
 
       - name: Prepare the source tree
         run: |
