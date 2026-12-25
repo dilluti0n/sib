@@ -12,20 +12,17 @@
 #   sib oauth claude         Print request headers (PLM_HEADER_CMD)
 # See contrib/sib-claude for the API backend.
 #
-# Tokens are kept in $SIB_DIR/auth/claude.json, outside any ref.
+#   sib oauth codex login    Sign in; paste the localhost redirect URL
+#   sib oauth codex          Print request headers for Codex Responses
+#
+# Tokens are kept in $SIB_DIR/auth/<provider>.json, outside any ref.
 # CLAUDE_CODE_VERSION sets the claude-cli version sent as user-agent.
 
 set -euo pipefail
 umask 077
 
 NAME=${0##*/}
-CLIENT_ID=9d1c250a-e61b-44d9-88ed-5944d1962f5e
-AUTHORIZE_URL=https://claude.ai/oauth/authorize
-TOKEN_URL=https://platform.claude.com/v1/oauth/token
-REDIRECT_URI=https://platform.claude.com/oauth/code/callback
-SCOPES='org:create_api_key user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload'
-USER_AGENT=claude-cli/${CLAUDE_CODE_VERSION:-2.1.322}
-AUTH_FILE=${SIB_DIR:-$HOME/.sib}/auth/claude.json
+PROVIDER=${1-}
 # Refresh this many seconds before the access token expires
 MARGIN=300
 
@@ -35,17 +32,26 @@ die() {
 }
 
 usage() {
-    echo 'usage: sib oauth claude [login|header]'
+    echo 'usage: sib oauth <claude|codex> [login|header]'
 }
 
 b64url() {
     openssl base64 -A | tr '+/' '-_' | tr -d '='
 }
 
-# POST the JSON on stdin to the token endpoint; the body keeps codes and
-# tokens out of argv. The endpoint answers 429 to curl's user-agent.
+form() {
+    jq -jr 'to_entries | map("\(.key)=\(.value | @uri)") | join("&")'
+}
+
+# Keep the token request on stdin. Claude takes JSON, Codex a form.
 post() {
-    curl -sS --fail-with-body -A "$USER_AGENT" -H 'Content-Type: application/json' \
+    local type=application/json
+    [[ $PROVIDER != codex ]] || type=application/x-www-form-urlencoded
+    if [[ $PROVIDER == codex ]]; then
+        jq -c 'del(.state)' | form
+    else
+        cat
+    fi | curl -sS --fail-with-body -A "$USER_AGENT" -H "Content-Type: $type" \
         -H 'Accept: application/json' --data-binary @- "$TOKEN_URL"
 }
 
@@ -56,11 +62,17 @@ save() {
 
     [[ ! -f $AUTH_FILE ]] || old=$(<"$AUTH_FILE")
     mkdir -p "${AUTH_FILE%/*}"
-    printf '%s\n%s\n' "$old" "$1" | jq -se --argjson now "$(date +%s)" --argjson margin "$MARGIN" '
+    printf '%s\n%s\n' "$old" "$1" | jq -se --arg provider "$PROVIDER" \
+        --argjson now "$(date +%s)" --argjson margin "$MARGIN" '
         .[0] as $old | .[1]
         | {access: .access_token, refresh: (.refresh_token // $old.refresh),
            expires: ($now + .expires_in - $margin)}
-        | select((.access | type) == "string" and (.refresh | type) == "string")' \
+        | select((.access | type) == "string" and (.refresh | type) == "string")
+        | if $provider == "codex" then
+            .account = (.access | split(".")[1] | gsub("-"; "+") | gsub("_"; "/")
+                        | @base64d | fromjson | .["https://api.openai.com/auth"].chatgpt_account_id)
+            | select(.account | strings | test("^[a-zA-Z0-9_-]+$"))
+          else . end' 2>/dev/null \
         >"$AUTH_FILE.tmp" || {
         rm -f "$AUTH_FILE.tmp"
         die 'bad token response'
@@ -73,33 +85,43 @@ access_token() {
 }
 
 cmd_login() {
-    local verifier challenge url input code state res
+    local verifier challenge url input code state res query
 
     state=$(openssl rand 32 | b64url)
     verifier=$(openssl rand 32 | b64url)
     challenge=$(printf %s "$verifier" | openssl dgst -sha256 -binary | b64url)
-    url="$AUTHORIZE_URL?"$(jq -rn --arg client_id "$CLIENT_ID" \
+    url="$AUTHORIZE_URL?$(jq -n --arg client_id "$CLIENT_ID" \
         --arg redirect_uri "$REDIRECT_URI" --arg scope "$SCOPES" \
         --arg code_challenge "$challenge" --arg state "$state" '
-        {code: "true", client_id: $client_id, response_type: "code",
+        {client_id: $client_id, response_type: "code",
          redirect_uri: $redirect_uri, scope: $scope,
          code_challenge: $code_challenge, code_challenge_method: "S256",
-         state: $state}
-        | to_entries | map("\(.key)=\(.value | @uri)") | join("&")')
+         state: $state}' | form)&$AUTHORIZE_EXTRA"
 
-    printf 'Open this URL, sign in, and paste the code shown:\n\n%s\n\n' "$url" >&2
-    read -r -p 'Code: ' input || die 'no code given'
+    if [[ $PROVIDER == codex ]]; then
+        printf 'Open this URL and sign in:\n\n%s\n\n' "$url" >&2
+        echo 'Your browser will fail to open localhost:1455. That is expected.' >&2
+        echo 'Copy the whole address from the address bar and paste it here.' >&2
+        read -r -p 'Redirect URL: ' input || die 'no redirect URL given'
+        [[ $input == "$REDIRECT_URI?"* ]] || die 'unexpected redirect URL'
+        query="&${input#*\?}&"
+        [[ $query == *"&state=$state&"* ]] || die 'OAuth state mismatch; run login again'
+        [[ $query =~ \&code=(([a-zA-Z0-9._~-]|%[[:xdigit:]]{2})+)\& ]] || die 'missing or invalid authorization code'
+        code=${BASH_REMATCH[1]}
+        printf -v code '%b' "${code//%/\\x}"
+    else
+        printf 'Open this URL, sign in, and paste the code shown:\n\n%s\n\n' "$url" >&2
+        read -r -p 'Code: ' input || die 'no code given'
+        code=${input%%#*}
+        [[ -n $code ]] || die 'no code given'
+        [[ $input != *'#'* || ${input#*#} == "$state" ]] || die 'OAuth state mismatch; run login again'
+    fi
 
-    # The page shows code#state
-    code=${input%%#*}
-    [[ -n $code ]] || die 'no code given'
-    [[ $input != *'#'* || ${input#*#} == "$state" ]] || die 'OAuth state mismatch; run login again'
-
-    res=$(jq -nc --arg client_id "$CLIENT_ID" --arg code "$code" \
-        --arg state "$state" --arg redirect_uri "$REDIRECT_URI" \
-        --arg code_verifier "$verifier" '
+    res=$(printf '%s\n' "$verifier" "$code" | jq -Rnc --arg client_id "$CLIENT_ID" \
+        --arg state "$state" --arg redirect_uri "$REDIRECT_URI" '
+        input as $verifier | input as $code |
         {grant_type: "authorization_code", client_id: $client_id, code: $code,
-         state: $state, redirect_uri: $redirect_uri, code_verifier: $code_verifier}' |
+         state: $state, redirect_uri: $redirect_uri, code_verifier: $verifier}' |
         post) || die 'token exchange failed'
     save "$res"
     echo "Signed in; tokens saved to $AUTH_FILE" >&2
@@ -125,9 +147,9 @@ refresh() (
 )
 
 cmd_header() {
-    local access
+    local access account
 
-    [[ -f $AUTH_FILE ]] || die 'not signed in; run sib oauth claude login'
+    [[ -f $AUTH_FILE ]] || die "not signed in; run sib oauth $PROVIDER login"
     access=$(access_token)
     if [[ -z $access ]]; then
         refresh
@@ -135,18 +157,41 @@ cmd_header() {
         [[ -n $access ]] || die 'refresh gave an expired token'
     fi
 
-    printf '%s\n' \
-        "Authorization: Bearer $access" \
-        'anthropic-beta: claude-code-20250219,oauth-2025-04-20' \
-        "user-agent: $USER_AGENT" \
-        'x-app: cli'
+    if [[ $PROVIDER == codex ]]; then
+        account=$(jq -er '.account' "$AUTH_FILE") || die 'missing Codex account ID'
+        printf '%s\n' "Authorization: Bearer $access" "chatgpt-account-id: $account" \
+            'originator: sib' 'OpenAI-Beta: responses=experimental' 'Accept: text/event-stream'
+    else
+        printf '%s\n' "Authorization: Bearer $access" \
+            'anthropic-beta: claude-code-20250219,oauth-2025-04-20' \
+            "user-agent: $USER_AGENT" 'x-app: cli'
+    fi
 }
 
-case ${1-} in
+case $PROVIDER in
     -h|--help) usage; exit 0 ;;
-    claude) shift ;;
+    claude)
+        CLIENT_ID=9d1c250a-e61b-44d9-88ed-5944d1962f5e
+        AUTHORIZE_URL=https://claude.ai/oauth/authorize
+        AUTHORIZE_EXTRA=code=true
+        TOKEN_URL=https://platform.claude.com/v1/oauth/token
+        REDIRECT_URI=https://platform.claude.com/oauth/code/callback
+        SCOPES='org:create_api_key user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload'
+        USER_AGENT=claude-cli/${CLAUDE_CODE_VERSION:-2.1.322}
+        ;;
+    codex)
+        CLIENT_ID=app_EMoamEEZ73f0CkXaXp7hrann
+        AUTHORIZE_URL=https://auth.openai.com/oauth/authorize
+        AUTHORIZE_EXTRA='id_token_add_organizations=true&codex_cli_simplified_flow=true&originator=sib'
+        TOKEN_URL=https://auth.openai.com/oauth/token
+        REDIRECT_URI=http://localhost:1455/auth/callback
+        SCOPES='openid profile email offline_access'
+        USER_AGENT=sib
+        ;;
     *) usage >&2; exit 1 ;;
 esac
+shift
+AUTH_FILE=${SIB_DIR:-$HOME/.sib}/auth/$PROVIDER.json
 [[ $# -le 1 ]] || { usage >&2; exit 1; }
 case ${1-header} in
     login) cmd_login ;;

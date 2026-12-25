@@ -114,6 +114,22 @@ request::
 Without one, no auth is sent. ``PLM_HEADER_CMD`` overrides the
 selected vendor's command.
 
+To sign in to Codex with ChatGPT, run ``sib oauth codex login`` and open
+the printed URL in a browser. Sib does not start a local server. After
+signing in, copy the entire ``http://localhost:1455/auth/callback?...``
+URL from the address bar back to the prompt, even if the page fails to
+load. Then configure a model available to your account::
+
+    sib config set vendor.codex.endpoint https://chatgpt.com/backend-api/codex/responses
+    sib config set vendor.codex.model gpt-5.4
+    sib config set vendor.codex.apiCmd 'sib plm openai'
+    sib config set vendor.codex.headerCmd 'sib oauth codex'
+    echo 'Hello' | SIB_VENDOR=codex sib ask
+
+``sib oauth codex`` prints sensitive request headers, not login status.
+It refreshes tokens in ``$SIB_DIR/auth/codex.json`` as needed. Keep
+streaming enabled and use these headers only with the Codex endpoint.
+
 Tools
 -----
 

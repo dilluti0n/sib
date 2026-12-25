@@ -2,7 +2,7 @@
 # Copyright 2026 Hee-Suk Kim <hskim@dilluti0n.com>
 # SPDX-License-Identifier: GPL-3.0-only
 
-test_description='sib oauth claude login, headers and refresh with a fake curl'
+test_description='sib oauth login, headers and refresh with a fake curl'
 . "$(dirname "$0")/test-lib.sh"
 
 sib init >/dev/null 2>&1
@@ -31,5 +31,46 @@ file=$SIB_DIR/auth/claude.json
 printf '%s\n' '{"access":"old","refresh":"keep","expires":0}' >"$file"
 assert_eq "${headers/first/second}" "$(sib oauth claude)" 'refreshes expired sib-claude credentials'
 assert_eq keep "$(jq -r .refresh "$file")" 'retains the refresh token when not rotated'
+
+expect_fail 'Claude login does not sign in to Codex' sib oauth codex
+callback=http://localhost:1455/auth/callback
+expect_fail 'rejects wrong Codex state' sib oauth codex login <<<"$callback?code=test&state=wrong"
+
+# Read the real state from the prompt without starting a browser.
+export PAYLOAD
+PAYLOAD=$(printf '%s' '{"https://api.openai.com/auth":{"chatgpt_account_id":"acct-1"}}' |
+    openssl base64 -A | tr '+/' '-_' | tr -d '=')
+cat >"$RUNTIME/curl" <<'EOF'
+#!/usr/bin/env bash
+[[ ${!#} == https://auth.openai.com/oauth/token ]] || exit 1
+[[ $* == *application/x-www-form-urlencoded* ]] || exit 1
+body=$(cat)
+case $body in
+    grant_type=authorization_code*'&code=a%2Bb&'*'&code_verifier='?*) prefix=first ;;
+    grant_type=refresh_token*'&refresh_token=r%2B1') prefix=second ;;
+    *) exit 1 ;;
+esac
+printf '{"access_token":"%s.%s.sig","refresh_token":"r+1","expires_in":3600}' "$prefix" "$PAYLOAD"
+EOF
+coproc LOGIN { sib oauth codex login 2>&1; }
+pid=$LOGIN_PID
+while IFS= read -r -t 5 line <&"${LOGIN[0]}"; do
+    if [[ $line =~ ^https://auth.openai.com/oauth/authorize\?.*\&state=([a-zA-Z0-9_-]+) ]]; then
+        echo "$callback?code=a%2Bb&scope=openid&state=${BASH_REMATCH[1]}" >&"${LOGIN[1]}"
+        break
+    fi
+done
+[[ -n ${BASH_REMATCH[1]-} ]] || fail 'no Codex authorization URL'
+wait "$pid" || fail 'Codex login'
+codex="Authorization: Bearer first.$PAYLOAD.sig
+chatgpt-account-id: acct-1
+originator: sib
+OpenAI-Beta: responses=experimental
+Accept: text/event-stream"
+assert_eq "$codex" "$(sib oauth codex)" 'prints Codex headers with the account from the access token'
+file=$SIB_DIR/auth/codex.json
+printf '%s\n' '{"access":"old","refresh":"r+1","expires":0}' >"$file"
+assert_eq "${codex/first/second}" "$(sib oauth codex)" 'refreshes Codex with a form-encoded grant'
+assert_eq "${headers/first/second}" "$(sib oauth claude)" 'keeps Claude credentials separate'
 
 test_done
