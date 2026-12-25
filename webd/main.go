@@ -5,10 +5,13 @@
 package main
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	_ "embed"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"html/template"
 	"io"
 	"log"
@@ -19,6 +22,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -109,6 +113,18 @@ func readLog(rng string) (nodes []node, err error) {
 	return nodes, err
 }
 
+// firstQuestion gives the first text of the user in one line, or "".
+func firstQuestion(nodes []node) string {
+	for _, n := range nodes {
+		if n.IsMessage() && n.Trace["role"] == "user" {
+			if text := oneLine(n.Trace["content"], 72); text != "" {
+				return text
+			}
+		}
+	}
+	return ""
+}
+
 type view struct {
 	Nodes []node
 	Job   *job
@@ -125,17 +141,11 @@ func (v view) Tip() string {
 
 // Title is the first question, as later ones may be just "yes".
 func (v view) Title() string {
-	for _, n := range v.Nodes {
-		if n.IsMessage() && n.Trace["role"] == "user" {
-			if title := oneLine(n.Trace["content"], 72); title != "" {
-				return title
-			}
-		}
+	title := firstQuestion(v.Nodes)
+	if title == "" && v.Job != nil {
+		title = v.Job.Title
 	}
-	if v.Job != nil {
-		return v.Job.Title
-	}
-	return "sibwebd"
+	return cmp.Or(title, "sibwebd")
 }
 
 func show(w http.ResponseWriter, r *http.Request) {
@@ -164,6 +174,78 @@ func show(w http.ResponseWriter, r *http.Request) {
 		v.Past = history()
 	}
 	page.ExecuteTemplate(w, "page", v)
+}
+
+// A browser may drop a connection that is silent for some seconds, as
+// Firefox does after any change of the network, even of a container.
+const pingInterval = 2 * time.Second
+
+// follow sends the events of a job as server-sent events, each with JSON
+// as its data, and then "done". The id of an event is the number of events
+// up to it, for a browser that connects again to go on from there.
+func follow(w http.ResponseWriter, r *http.Request) {
+	j := findJob(r.PathValue("id"))
+	if j == nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	pos, _ := strconv.Atoi(r.Header.Get("Last-Event-ID"))
+	ping := time.NewTicker(pingInterval)
+	defer ping.Stop()
+	for {
+		j.mu.Lock()
+		pos = max(j.dropped, min(pos, j.dropped+len(j.events)))
+		events, done, wake := j.events[pos-j.dropped:], j.done, j.wake
+		j.mu.Unlock()
+
+		var b bytes.Buffer
+		for i := 0; i < len(events); {
+			e := events[i]
+			i++
+			// Send what is there of the display at once
+			if e.name == "" {
+				var text strings.Builder
+				text.WriteString(e.data)
+				for ; i < len(events) && events[i].name == ""; i++ {
+					text.WriteString(events[i].data)
+				}
+				e.data = text.String()
+			}
+			writeEvent(&b, pos+i, e)
+		}
+		pos += len(events)
+		if done {
+			writeEvent(&b, pos, event{name: "done"})
+		}
+		if _, err := w.Write(b.Bytes()); err != nil {
+			return
+		}
+		w.(http.Flusher).Flush()
+		if done {
+			return
+		}
+
+		select {
+		case <-wake:
+		case <-ping.C:
+			if _, err := io.WriteString(w, ": ping\n\n"); err != nil {
+				return
+			}
+		case <-r.Context().Done():
+			return
+		}
+	}
+}
+
+func writeEvent(w io.Writer, id int, e event) {
+	if e.name != "" {
+		fmt.Fprintf(w, "event: %s\n", e.name)
+	}
+	// In JSON a line end in the data does not end the line
+	data, _ := json.Marshal(e.data)
+	fmt.Fprintf(w, "id: %d\ndata: %s\n\n", id, data)
 }
 
 // Stop CSRF etc.
