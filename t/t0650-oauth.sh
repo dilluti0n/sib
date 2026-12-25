@@ -8,10 +8,10 @@ test_description='sib oauth CLI and credentials from the shell helper'
 (cd "$SOURCE_DIR/oauth" && go build -buildvcs=false -o "$RUNTIME/sib-oauth" .) || fail 'builds'
 sib init >/dev/null 2>&1
 export CLAUDE_CODE_VERSION=1.2.3
-assert_eq 'usage: sib oauth <claude|codex> [login|header]' "$(sib oauth --help)" 'shows usage'
+assert_eq 'usage: sib oauth <claude|codex> [login [--headless]|header]' "$(sib oauth --help)" 'shows usage'
 expect_fail 'requires login' sib oauth claude
-expect_fail 'checks returned state' sib oauth claude login <<<'code#wrong'
-expect_fail 'checks Codex state' sib oauth codex login \
+expect_fail 'checks returned state' sib oauth claude login --headless <<<'code#wrong'
+expect_fail 'checks Codex state' sib oauth codex login --headless \
     <<<'http://localhost:1455/auth/callback?code=code&state=wrong'
 expect_fail 'rejects unknown actions' sib oauth codex logout
 

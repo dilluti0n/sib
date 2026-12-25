@@ -4,7 +4,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -12,8 +11,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/url"
+	"os/exec"
+	"runtime"
 	"strings"
+	"time"
 )
 
 const (
@@ -45,6 +48,8 @@ func (p provider) authorize(redirect, state, verifier string) string {
 	return p.authorizeURL + "?" + params.Encode()
 }
 
+var errDenied = errors.New("authorization declined or failed; run login again")
+
 // Do not report the input or a URL parsing error: both may contain a code.
 func parseCode(input, redirect, state string) (string, error) {
 	var code, returned string
@@ -64,6 +69,9 @@ func parseCode(input, redirect, state string) (string, error) {
 			return "", errors.New("invalid OAuth callback")
 		}
 		code, returned = q.Get("code"), q.Get("state")
+		if returned == state && q.Has("error") {
+			return "", errDenied
+		}
 	}
 	if returned != state {
 		return "", errors.New("OAuth state mismatch; run login again")
@@ -74,10 +82,24 @@ func parseCode(input, redirect, state string) (string, error) {
 	return code, nil
 }
 
+// Browser launch is best effort. The URL is also printed for manual login.
+func openBrowser(target string) {
+	name := "xdg-open"
+	if runtime.GOOS == "darwin" {
+		name = "open"
+	}
+	cmd := exec.Command(name, target)
+	cmd.Dir = "/"
+	if cmd.Start() == nil {
+		go cmd.Wait()
+	}
+}
+
 func (p provider) login(
 	ctx context.Context,
 	in io.Reader,
 	out io.Writer,
+	headless bool,
 ) (map[string]string, error) {
 	state, err := nonce()
 	if err != nil {
@@ -91,18 +113,29 @@ func (p provider) login(
 	if p.name == "claude" {
 		redirect = claudeCopy
 	}
-	fmt.Fprintln(out, "Open this URL and sign in:\n\n"+p.authorize(redirect, state, verifier))
-	if redirect == claudeCopy {
+	var ln net.Listener
+	if !headless {
+		ln, redirect, err = p.listen()
+		if err != nil {
+			return nil, fmt.Errorf("cannot start login callback: %w; try login --headless", err)
+		}
+		defer ln.Close()
+	}
+	target := p.authorize(redirect, state, verifier)
+	fmt.Fprintln(out, "Open this URL and sign in:\n\n"+target)
+	if ln != nil {
+		openBrowser(target)
+		fmt.Fprintln(out, "Waiting for the browser. If it is on another machine, "+
+			"paste the full localhost redirect URL here.")
+	} else if redirect == claudeCopy {
 		fmt.Fprintln(out, "Paste the code shown:")
 	} else {
 		fmt.Fprintln(out, "Your browser will fail to open localhost:1455. That is expected.")
 		fmt.Fprintln(out, "Copy the whole address from the address bar and paste it here.")
 	}
-	scanner := bufio.NewScanner(in)
-	if !scanner.Scan() {
-		return nil, errors.New("no login input")
-	}
-	code, err := parseCode(strings.TrimSpace(scanner.Text()), redirect, state)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	code, err := waitCode(ctx, ln, redirect, state, in)
 	if err != nil {
 		return nil, err
 	}

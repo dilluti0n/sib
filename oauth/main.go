@@ -12,7 +12,7 @@ import (
 	"slices"
 )
 
-const usage = "usage: sib oauth <claude|codex> [login|header]"
+const usage = "usage: sib oauth <claude|codex> [login [--headless]|header]"
 
 func lookup(name, dir string) (provider, error) {
 	p := provider{name: name, file: filepath.Join(dir, "auth", name+".json")}
@@ -62,8 +62,8 @@ func (p provider) cmdHeader(ctx context.Context) error {
 	return err
 }
 
-func (p provider) cmdLogin(ctx context.Context) error {
-	grant, err := p.login(ctx, os.Stdin, os.Stderr)
+func (p provider) cmdLogin(ctx context.Context, headless bool) error {
+	grant, err := p.login(ctx, os.Stdin, os.Stderr, headless)
 	if err != nil {
 		return err
 	}
@@ -95,7 +95,9 @@ func run(ctx context.Context, args []string) error {
 	case len(args) == 0, slices.Equal(args, []string{"header"}):
 		return p.cmdHeader(ctx)
 	case slices.Equal(args, []string{"login"}):
-		return p.cmdLogin(ctx)
+		return p.cmdLogin(ctx, false)
+	case slices.Equal(args, []string{"login", "--headless"}):
+		return p.cmdLogin(ctx, true)
 	default:
 		return errors.New(usage)
 	}

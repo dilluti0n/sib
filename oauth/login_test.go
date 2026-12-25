@@ -48,7 +48,7 @@ func TestPastedLogin(t *testing.T) {
 				defer close(done)
 				defer out.Close()
 				defer in.Close()
-				grant, err = p.login(context.Background(), in, out)
+				grant, err = p.login(context.Background(), in, out, true)
 			}()
 			var q url.Values
 			s := bufio.NewScanner(prompt)

@@ -114,11 +114,11 @@ request::
 Without one, no auth is sent. ``PLM_HEADER_CMD`` overrides the
 selected vendor's command.
 
-To sign in to Codex with ChatGPT, run ``sib oauth codex login`` and open
-the printed URL in a browser. Sib does not start a local server. After
-signing in, copy the entire ``http://localhost:1455/auth/callback?...``
-URL from the address bar back to the prompt, even if the page fails to
-load. Then configure a model available to your account::
+To sign in to Codex with ChatGPT, run ``sib oauth codex login``. Sib
+tries to open your default browser. If it does not open, follow the
+printed URL manually. Sib listens on the loopback interface
+(port 1455) for the redirect. Return to the terminal to check that
+sign-in succeeded. Then configure a model available to your account::
 
     sib config set vendor.codex.endpoint https://chatgpt.com/backend-api/codex/responses
     sib config set vendor.codex.model gpt-5.4
@@ -129,6 +129,17 @@ load. Then configure a model available to your account::
 ``sib oauth codex`` prints sensitive request headers, not login status.
 It refreshes tokens in ``$SIB_DIR/auth/codex.json`` as needed. Keep
 streaming enabled and use these headers only with the Codex endpoint.
+
+``sib oauth claude login`` also accepts a browser redirect (port 53692
+or a free port). See ``contrib/sib-claude`` for the backend and account
+caveat.
+
+If the browser runs on another machine, paste the entire localhost
+redirect URL from its address bar into the waiting terminal, even if the
+page fails to load. Keep this URL private. To skip both browser launch
+and the listener,
+use ``sib oauth codex login --headless`` (paste the redirect URL) or
+``sib oauth claude login --headless`` (paste the displayed code).
 
 Tools
 -----
