@@ -102,25 +102,10 @@ tool_request=$(printf '%s\n' '{"type":"message","role":"user","content":"q"}' |
 assert_eq "$(jq -c . "$tools_file")" "$(jq -c .tools <<<"$tool_request")" \
     "plm-wrap passes PLM_TOOLS verbatim as tools"
 
-assert_eq "null" "$(jq -c .tool_choice <<<"$tool_request")" \
-    "plm-wrap omits tool_choice by default"
-
 assert_eq "null" \
     "$(printf '%s\n' '{"content":"q"}' |
         PLM_MODEL=m PLM_USE_STREAM=false "$PLM_WRAP" -f plm -t request | jq -c .tools)" \
     "plm-wrap omits tools when PLM_TOOLS is unset"
-
-assert_eq '"required"' \
-    "$(printf '%s\n' '{"content":"q"}' |
-        PLM_MODEL=m PLM_USE_STREAM=false PLM_TOOL_CHOICE=required \
-        "$PLM_WRAP" -f plm -t request | jq -c .tool_choice)" \
-    "plm-wrap passes a string tool_choice"
-
-assert_eq '{"type":"function","name":"f"}' \
-    "$(printf '%s\n' '{"content":"q"}' |
-        PLM_MODEL=m PLM_USE_STREAM=false PLM_TOOL_CHOICE='{"type":"function","name":"f"}' \
-        "$PLM_WRAP" -f plm -t request | jq -c .tool_choice)" \
-    "plm-wrap passes a JSON object tool_choice"
 
 printf '{}' >"$TMPDIR_ROOT/bad-tools.json"
 assert_eq "false" "$(jq -c .store <<<"$tool_request")" \

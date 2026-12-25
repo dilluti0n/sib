@@ -90,7 +90,6 @@ plm_to_request() {
     jq -s \
        --arg reasoning_summary "$reasoning_summary" \
        --argjson tools "$tools" \
-       --arg tool_choice "${PLM_TOOL_CHOICE:-}" \
        --arg model "$PLM_MODEL" \
        --argjson stream "${PLM_USE_STREAM:-true}" \
        --arg temp "${PLM_TEMP:-}" \
@@ -126,9 +125,6 @@ plm_to_request() {
           reasoning: {summary: $reasoning_summary}
         }
         | if $tools != null then .tools = $tools else . end
-        | if $tool_choice != "" then
-              .tool_choice = (try ($tool_choice | fromjson) catch $tool_choice)
-          else . end
         | if $temp  != "" then .temperature       = ($temp  | tonumber) else . end
         | if $top_p != "" then .top_p             = ($top_p | tonumber) else . end
         | if $fpen  != "" then .frequency_penalty = ($fpen  | tonumber) else . end

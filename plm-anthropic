@@ -22,7 +22,7 @@ request() {
     jq -sc --arg model "$PLM_MODEL" --argjson tools "$tools" \
         --argjson max "${PLM_MAX_TOKENS:-4096}" --argjson stream "${PLM_USE_STREAM:-true}" \
         --argjson thinking "${PLM_THINKING:-null}" \
-        --arg choice "${PLM_TOOL_CHOICE:-}" --arg temp "${PLM_TEMP:-}" --arg top "${PLM_TOP_P:-}" '
+        --arg temp "${PLM_TEMP:-}" --arg top "${PLM_TOP_P:-}" '
         # Anthropic takes ids matching ^[a-zA-Z0-9_-]+$; other vendors ids,
         # such as call_x|fc_y, may not. Map both ends of a pair alike.
         def id: .call_id | gsub("[^a-zA-Z0-9_-]"; "_") | .[:64];
@@ -42,10 +42,6 @@ request() {
                     {role:"assistant", block:{type:"redacted_thinking", data:.["anthropic:data"]}}
                 else empty end
             else error("unsupported trace: \(.type)") end;
-        def choice:
-            if $choice == "required" then {type:"any"}
-            elif $choice == "auto" or $choice == "none" then {type:$choice}
-            else $choice | fromjson | if .type == "function" then {type:"tool", name} else . end end;
         reduce (.[] | block) as $b (
             {model:$model, max_tokens:$max, stream:$stream, messages:[]};
             if $b.role == "system" or $b.role == "developer" then
@@ -63,7 +59,6 @@ request() {
           else . end
         | if $thinking != null then .thinking = $thinking else . end
         | if $tools != null then .tools = $tools else . end
-        | if $choice != "" then .tool_choice = choice else . end
         | if $temp != "" then .temperature = ($temp | tonumber) else . end
         | if $top != "" then .top_p = ($top | tonumber) else . end'
 }
