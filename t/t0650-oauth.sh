@@ -52,16 +52,24 @@ case $body in
 esac
 printf '{"access_token":"%s.%s.sig","refresh_token":"r+1","expires_in":3600}' "$prefix" "$PAYLOAD"
 EOF
-coproc LOGIN { sib oauth codex login 2>&1; }
-pid=$LOGIN_PID
-while IFS= read -r -t 5 line <&"${LOGIN[0]}"; do
-    if [[ $line =~ ^https://auth.openai.com/oauth/authorize\?.*\&state=([a-zA-Z0-9_-]+) ]]; then
-        echo "$callback?code=a%2Bb&scope=openid&state=${BASH_REMATCH[1]}" >&"${LOGIN[1]}"
+# Two fifos rather than coproc, which bash 3.2 lacks. Opening them
+# read-write does not wait for the other end.
+mkfifo "$TMPDIR_ROOT/answer" "$TMPDIR_ROOT/prompt"
+exec 7<>"$TMPDIR_ROOT/answer" 8<>"$TMPDIR_ROOT/prompt"
+sib oauth codex login <&7 >&8 2>&1 &
+pid=$!
+state=
+while IFS= read -r -t 5 line <&8; do
+    if [[ $line == https://auth.openai.com/oauth/authorize\?* ]]; then
+        state=${line#*&state=}
+        state=${state%%&*}
         break
     fi
 done
-[[ -n ${BASH_REMATCH[1]-} ]] || fail 'no Codex authorization URL'
+[[ -n $state ]] || { kill "$pid" || :; fail 'no Codex authorization URL'; }
+echo "$callback?code=a%2Bb&scope=openid&state=$state" >&7
 wait "$pid" || fail 'Codex login'
+exec 7>&- 8>&-
 codex="Authorization: Bearer first.$PAYLOAD.sig
 chatgpt-account-id: acct-1
 originator: sib
