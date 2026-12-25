@@ -484,6 +484,7 @@ usage() {
 usage: sib <ask|log|show|switch|save|tool> [-h ...]
        sib edit <chain-ish>
        sib plm <openai|anthropic>
+       sib oauth claude [login|header]
        sib status
        sib init
        sib version

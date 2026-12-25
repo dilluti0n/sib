@@ -2,173 +2,30 @@
 # Copyright 2026 Hee-Suk Kim <hskim@dilluti0n.com>
 # SPDX-License-Identifier: GPL-3.0-only
 #
-# Use a Claude Pro/Max subscription with `sib plm anthropic', the way Pi
-# does: sign in with Claude Code's OAuth client, and send requests that
-# identify as Claude Code. Anthropic does not support this for other
-# clients; it may stop working, or be held against your account, at any
-# time.
-#
-#   sib-claude login    Sign in; paste the code the browser shows
-#   sib-claude header   Print request headers (PLM_HEADER_CMD)
-#   sib-claude api      Backend (SIB_API_CMD): adds the Claude Code
-#                       system line, then runs `sib plm anthropic'
+# API backend for `sib oauth claude'. Anthropic does not support using
+# Claude Code's OAuth client this way; it may stop working, or be held
+# against your account, at any time.
 #
 # Setup, with sib-claude on PATH:
 #
-#   sib-claude login
+#   sib oauth claude login
 #   sib config set vendor.claude.endpoint https://api.anthropic.com/v1/messages
 #   sib config set vendor.claude.model claude-opus-5-5
-#   sib config set vendor.claude.headerCmd 'sib-claude header'
+#   sib config set vendor.claude.headerCmd 'sib oauth claude'
 #   sib config set vendor.claude.apiCmd 'sib-claude api'
 #   SIB_VENDOR=claude sib ask <<<'hello'
-#
-# Tokens are kept in $SIB_DIR/auth/claude.json, outside any ref.
-# CLAUDE_CODE_VERSION sets the claude-cli version sent as user-agent.
 
 set -euo pipefail
-umask 077
 
-NAME=${0##*/}
-CLIENT_ID=9d1c250a-e61b-44d9-88ed-5944d1962f5e
-AUTHORIZE_URL=https://claude.ai/oauth/authorize
-TOKEN_URL=https://platform.claude.com/v1/oauth/token
-REDIRECT_URI=https://platform.claude.com/oauth/code/callback
-SCOPES='org:create_api_key user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload'
 IDENTITY="You are Claude Code, Anthropic's official CLI for Claude."
-USER_AGENT=claude-cli/${CLAUDE_CODE_VERSION:-2.1.322}
-AUTH_FILE=${SIB_DIR:-$HOME/.sib}/auth/claude.json
-# Refresh this many seconds before the access token expires
-MARGIN=300
 
-die() {
-    echo "$NAME: $*" >&2
+if [[ $# != 1 || $1 != api ]]; then
+    echo "usage: ${0##*/} api" >&2
+    [[ ${1-} == -h || ${1-} == --help ]] && exit 0
     exit 1
-}
-
-usage() {
-    echo "usage: $NAME <login|header|api>"
-}
-
-b64url() {
-    openssl base64 -A | tr '+/' '-_' | tr -d '='
-}
-
-# POST the JSON on stdin to the token endpoint; the body keeps codes and
-# tokens out of argv. The endpoint answers 429 to curl's user-agent.
-post() {
-    curl -sS --fail-with-body -A "$USER_AGENT" -H 'Content-Type: application/json' \
-        -H 'Accept: application/json' --data-binary @- "$TOKEN_URL"
-}
-
-# Store a token response; a refresh that returns no new refresh token
-# keeps the old one
-save() {
-    local old='{}'
-
-    [[ ! -f $AUTH_FILE ]] || old=$(<"$AUTH_FILE")
-    mkdir -p "${AUTH_FILE%/*}"
-    printf '%s\n%s\n' "$old" "$1" | jq -se --argjson now "$(date +%s)" --argjson margin "$MARGIN" '
-        .[0] as $old | .[1]
-        | {access: .access_token, refresh: (.refresh_token // $old.refresh),
-           expires: ($now + .expires_in - $margin)}
-        | select((.access | type) == "string" and (.refresh | type) == "string")' \
-        >"$AUTH_FILE.tmp" || {
-        rm -f "$AUTH_FILE.tmp"
-        die "bad token response: $1"
-    }
-    mv "$AUTH_FILE.tmp" "$AUTH_FILE"
-}
-
-access_token() {
-    jq -r --argjson now "$(date +%s)" 'select(.expires > $now) | .access // empty' "$AUTH_FILE"
-}
-
-cmd_login() {
-    local verifier challenge url input code state res
-
-    verifier=$(openssl rand 32 | b64url)
-    challenge=$(printf %s "$verifier" | openssl dgst -sha256 -binary | b64url)
-    url="$AUTHORIZE_URL?"$(jq -rn --arg client_id "$CLIENT_ID" \
-        --arg redirect_uri "$REDIRECT_URI" --arg scope "$SCOPES" \
-        --arg code_challenge "$challenge" --arg state "$verifier" '
-        {code: "true", client_id: $client_id, response_type: "code",
-         redirect_uri: $redirect_uri, scope: $scope,
-         code_challenge: $code_challenge, code_challenge_method: "S256",
-         state: $state}
-        | to_entries | map("\(.key)=\(.value | @uri)") | join("&")')
-
-    printf 'Open this URL, sign in, and paste the code shown:\n\n%s\n\n' "$url" >&2
-    read -r -p 'Code: ' input || die 'no code given'
-
-    # The page shows code#state
-    code=${input%%#*}
-    state=$verifier
-    [[ $input != *'#'* ]] || state=${input#*#}
-    [[ -n $code ]] || die 'no code given'
-    [[ $state == "$verifier" ]] || die 'OAuth state mismatch; run login again'
-
-    res=$(jq -nc --arg client_id "$CLIENT_ID" --arg code "$code" \
-        --arg state "$state" --arg redirect_uri "$REDIRECT_URI" \
-        --arg code_verifier "$verifier" '
-        {grant_type: "authorization_code", client_id: $client_id, code: $code,
-         state: $state, redirect_uri: $redirect_uri, code_verifier: $code_verifier}' |
-        post) || die "token exchange failed: $res"
-    save "$res"
-    echo "Signed in; tokens saved to $AUTH_FILE" >&2
-}
-
-refresh() {
-    local lock=$AUTH_FILE.lock i=0 res
-
-    # Refresh tokens may be single use: let one sib ask refresh at a time
-    until mkdir "$lock" 2>/dev/null; do
-        ((++i < 100)) || die "cannot take $lock; remove it if no sib-claude runs"
-        sleep 0.1
-    done
-    trap 'rmdir "$lock"' EXIT
-
-    # Another process may have refreshed while this one waited
-    if [[ -z $(access_token) ]]; then
-        res=$(jq -c --arg client_id "$CLIENT_ID" '
-            {grant_type: "refresh_token", client_id: $client_id, refresh_token: .refresh}' \
-            "$AUTH_FILE" | post) || die "token refresh failed: $res"
-        save "$res"
-    fi
-
-    rmdir "$lock"
-    trap - EXIT
-}
-
-cmd_header() {
-    local access
-
-    [[ -f $AUTH_FILE ]] || die "not signed in; run $NAME login"
-    access=$(access_token)
-    if [[ -z $access ]]; then
-        refresh
-        access=$(access_token)
-        [[ -n $access ]] || die 'refresh gave an expired token'
-    fi
-
-    printf '%s\n' \
-        "Authorization: Bearer $access" \
-        'anthropic-beta: claude-code-20250219,oauth-2025-04-20' \
-        "user-agent: $USER_AGENT" \
-        'x-app: cli'
-}
+fi
 
 # The system line goes only into the request, not into the chain
-cmd_api() {
-    { jq -nc --arg text "$IDENTITY" '{type: "message", role: "system", content: $text}'
-      cat
-    } | sib plm anthropic
-}
-
-[[ $# -eq 1 ]] || { usage >&2; exit 1; }
-case $1 in
-    login) cmd_login ;;
-    header) cmd_header ;;
-    api) cmd_api ;;
-    -h|--help) usage ;;
-    *) usage >&2; exit 1 ;;
-esac
+{ jq -nc --arg text "$IDENTITY" '{type: "message", role: "system", content: $text}'
+  cat
+} | sib plm anthropic
