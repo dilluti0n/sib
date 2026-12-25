@@ -102,13 +102,18 @@ wait_for() {
     done
     fail "timed out: $*"
 }
-kill $webd
-wait $webd || :
+# Start the server again, with <name>=<value> arguments in its environment
+restart() {
+    kill $webd 2>/dev/null || :
+    wait $webd || :
+    env "$@" "$RUNTIME/sibwebd" -l "127.0.0.1:$port" &
+    webd=$!
+    curl -s --retry 10 --retry-connrefused --retry-delay 1 -o /dev/null "$url/"
+}
 export GATE="$TMPDIR_ROOT/gate"
-MOCK_SEND_HOOK='echo early >&3; echo $$ >"$GATE.pid"; while [ ! -e "$GATE" ]; do sleep 0.1; done' \
-    sibwebd -l "127.0.0.1:$port" &
-webd=$!
-curl -s --retry 10 --retry-connrefused --retry-delay 1 -o /dev/null "$url/"
+# What is killed may complain
+restart MOCK_SEND_HOOK='trap "echo killed >&2; exit 1" TERM
+    echo early >&3; echo $$ >"$GATE.pid"; while [ ! -e "$GATE" ]; do sleep 0.1; done'
 html=$(curl -sS "$url/")
 assert_match "$html" \
     "<a href=\"/\?r=$blank\">a &lt;b&gt;</a>" \
@@ -149,5 +154,28 @@ wait_for test -s "$GATE.pid"
 kill $webd
 wait $webd || :
 expect_fail 'the jobs end with the server' kill -0 "$(cat "$GATE.pid")"
+
+# The tool and the API command each leave a process that holds a pipe of the
+# job open. The tool runs once, so the next call fails
+mkdir -p "$SIB_DIR/tools"
+cat >"$SIB_DIR/tools/f" <<'EOF'
+#!/usr/bin/env bash
+sleep 30 >/dev/null 2>&1 &
+echo $! >>"$GATE.left"
+rm "$0"
+EOF
+chmod +x "$SIB_DIR/tools/f"
+restart MOCK_FUNCTION_CALL=1 MOCK_SEND_HOOK='sleep 30 >/dev/null & echo $! >>"$GATE.left"'
+answer=$(events "$(curl -sS -X POST "$url/?r=$tip")" || :)
+while read -r pid; do
+    kill "$pid" || fail 'the processes are still there'
+done <"$GATE.left"
+assert_match "$answer" $'\nchain [0-9a-f]{40}\nfailed fatal: no such tool: [^\n]*\n\ndone $' \
+    'a job ends before what it leaves behind, with the error after its last chain'
+assert_contains "$(curl -sS "$url/")" '<b>failed</b> **later** &lt;file&gt;' \
+    'the index shows what was sent again'
+
+restart PATH=/nonexistent
+assert_contains "$(ask --data-binary x "$url/")" 'failed exec: "sib"' 'reports that sib cannot run'
 
 test_done
