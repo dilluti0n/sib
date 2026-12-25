@@ -11,7 +11,7 @@ sib config set sib.vendor anthropic
 sib config set vendor.anthropic.apiCmd 'sib plm anthropic'
 sib config set vendor.anthropic.endpoint https://fake.invalid/v1/messages
 sib config set vendor.anthropic.model claude-test
-export FIX=$TMPDIR_ROOT PLM_HEADER_CMD="echo x-api-key: fake" PLM_TOOLS="$SOURCE_DIR/contrib/tools/tools.json"
+export FIX=$TMPDIR_ROOT PLM_HEADER_CMD="echo x-api-key: fake" PLM_TOOLS="$SOURCE_DIR/tools/tools.json"
 cat >"$RUNTIME/curl" <<'EOF'
 #!/usr/bin/env bash
 set -eu

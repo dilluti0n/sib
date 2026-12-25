@@ -2,7 +2,7 @@
 # Copyright 2026 Hee-Suk Kim <hskim@dilluti0n.com>
 # SPDX-License-Identifier: GPL-3.0-only
 
-test_description='sib tool, ask -j and contrib tools'
+test_description='sib tool, ask -j and bundled tools'
 
 . "$(dirname -- "$0")/test-lib.sh"
 
@@ -118,16 +118,17 @@ assert_eq "" "$(env -u PLM_TOOLS sib status | grep Tools: || :)" \
     "sib does not use a tools.json that is not configured"
 rm -f "$SIB_DIR/tools/tools.json"
 
+bash_tool=$SOURCE_DIR/tools/bash
 assert_eq "ok" \
-    "$(printf '%s' '{"command":"echo ok"}' | "$SOURCE_DIR/contrib/tools/bash")" \
-    "contrib bash tool runs the command"
+    "$(printf '%s' '{"command":"echo ok"}' | "$bash_tool")" \
+    "bash tool runs the command"
 
 if command -v timeout >/dev/null; then
     assert_eq "ok" \
-        "$(printf '%s' '{"command":"echo ok","timeout":10}' | "$SOURCE_DIR/contrib/tools/bash")" \
-        "contrib bash tool runs a command within its timeout"
+        "$(printf '%s' '{"command":"echo ok","timeout":10}' | "$bash_tool")" \
+        "bash tool runs a command within its timeout"
 else
-    pass "contrib bash tool runs a command within its timeout # SKIP no timeout(1)"
+    pass "bash tool runs a command within its timeout # SKIP no timeout(1)"
 fi
 
 # Only what the tool needs, so no timeout(1)
@@ -137,18 +138,18 @@ for c in bash cat jq; do
 done
 status=0
 out=$(printf '%s' '{"command":"echo ok","timeout":10}' |
-    PATH=$TMPDIR_ROOT/notimeout "$SOURCE_DIR/contrib/tools/bash") || status=$?
+    PATH=$TMPDIR_ROOT/notimeout "$bash_tool") || status=$?
 assert_eq "1:timeout(1) is not available here; run again without a timeout" "$status:$out" \
-    "contrib bash tool asks to retry without timeout(1)"
+    "bash tool asks to retry without timeout(1)"
 
 status=0
-out=$(printf '%s' '{"command":"echo out; exit 3"}' | "$SOURCE_DIR/contrib/tools/bash") || status=$?
-assert_eq "3" "$status" "contrib bash tool keeps the exit status"
+out=$(printf '%s' '{"command":"echo out; exit 3"}' | "$bash_tool") || status=$?
+assert_eq "3" "$status" "bash tool keeps the exit status"
 assert_eq $'out\n\n[command exited with code 3]' "$out" \
-    "contrib bash tool reports a non-zero exit status"
+    "bash tool reports a non-zero exit status"
 
-expect_fail "contrib bash tool rejects a non-numeric timeout" \
-    sh -c "printf '%s' '{\"command\":\"true\",\"timeout\":\"5\"}' | '$SOURCE_DIR/contrib/tools/bash'"
+expect_fail "bash tool rejects a non-numeric timeout" \
+    sh -c "printf '%s' '{\"command\":\"true\",\"timeout\":\"5\"}' | '$bash_tool'"
 
 status=0
 ask_out=$(printf 'use a tool' | MOCK_FUNCTION_CALL_ONCE="$TMPDIR_ROOT/fc-once" sib ask -n -i 4 4>"$TMPDIR_ROOT/ids" 2>/dev/null) ||

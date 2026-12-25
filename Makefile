@@ -8,7 +8,7 @@ GIT_VERSION = $(if $(wildcard .git),$(shell git describe --always --dirty 2>/dev
 VERSION = $(or $(patsubst v%,%,$(GIT_VERSION)),$(shell cat VERSION))
 PN = sib-${VERSION}
 LINT = $(shell awk 'FNR == 1 && /^\043!.*[\/ ](ba)?sh$$/ { print FILENAME }' \
-	$(SIB) $(PLM) contrib/tools/*)
+	$(SIB) $(PLM) tools/*)
 T = $(sort $(wildcard t/t[0-9]*.sh))
 RST = $(wildcard Documentation/*.rst)
 RST2MAN = $(shell command -v rst2man 2>/dev/null)
@@ -25,7 +25,7 @@ sibwebd: ${WEBD_SRC}
 tarball: doc
 	rm -rf ${PN}
 	mkdir -p ${PN}/Documentation ${PN}/webd
-	cp -p ${SIB} ${PLM} ${LIB} Makefile README.md COPYING ${PN}
+	cp -Rp ${SIB} ${PLM} ${LIB} tools Makefile README.md COPYING ${PN}
 	cp -p ${MAN} ${PN}/Documentation
 	cp -p ${WEBD_SRC} ${PN}/webd
 	echo '${VERSION}' >${PN}/VERSION
@@ -65,7 +65,7 @@ clean:
 
 install: sibwebd uninstall $(if ${RST2MAN},doc)
 	mkdir -p ${DESTDIR}${PREFIX}/bin ${DESTDIR}${PREFIX}/libexec/sib-core
-	cp -R ${SIB} ${PLM} ${LIB} ${DESTDIR}${PREFIX}/libexec/sib-core
+	cp -R ${SIB} ${PLM} ${LIB} tools ${DESTDIR}${PREFIX}/libexec/sib-core
 	echo '${VERSION}' >${DESTDIR}${PREFIX}/libexec/sib-core/VERSION
 	ln -sf	../libexec/sib-core/sib ${DESTDIR}${PREFIX}/bin/sib
 	chmod 755 ${DESTDIR}${PREFIX}/bin/sib
