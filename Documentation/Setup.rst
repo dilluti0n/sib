@@ -42,6 +42,7 @@ Check the defaults::
     Endpoint: https://api.openai.com/v1/responses
     Model:    gpt-6-luna
     API cmd:  sib plm openai
+    Tools:    /usr/local/libexec/sib-core/tools
 
     HEAD: (unborn)
 
@@ -115,6 +116,13 @@ selected vendor's command.
 
 Tools
 -----
+
+In a new store, ``sib init`` sets ``sib.tools`` to the installed tools
+directory. To disable tools for the store::
+
+    sib config unset sib.tools
+
+Running ``sib init`` again leaves this setting alone.
 
 ``sib.tools`` names a directory. Sib reads ``tools.json`` there and runs
 ``<name>`` from the same directory without asking you first. If you used

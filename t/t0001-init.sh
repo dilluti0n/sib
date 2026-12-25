@@ -39,6 +39,14 @@ assert_contains "$status" $'Vendor:   openai\nEndpoint: https://api.openai.com/v
 assert_eq 'sib plm openai' "$(sib config get vendor.openai.apiCmd)" \
     "fresh store sets the API command"
 
+assert_eq "$(cd "$RUNTIME" && pwd -P)/tools" "$(sib config get sib.tools)" \
+    "fresh store uses the installed tools"
+assert_eq "ok" \
+    "$(jq -nc '{type:"function_call", call_id:"c", name:"bash", content:({command:"echo ok"}|tojson)}' |
+        sib tool run | jq -r .content)" \
+    "fresh store can run the bash tool"
+
+sib config unset sib.tools
 config_before_reinit=$(sib config list)
 
 sib init >/dev/null 2>&1

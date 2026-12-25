@@ -263,6 +263,7 @@ mkdir -p "$RUNTIME"
 }
 
 cp "$SOURCE_DIR/sib" "$RUNTIME/"
+cp -R "$SOURCE_DIR/tools" "$RUNTIME/"
 
 for program in "$SOURCE_DIR"/sib-*; do
     [[ -f $program ]] || continue

@@ -43,6 +43,7 @@ cmd_init() {
         model = gpt-6-luna
         apiCmd = sib plm openai
 EOF
+        lgit config sib.tools "$script_dir/tools" || die 'cannot set sib.tools'
         echo "Initialized empty Sib store in $SIB_DIR" >&2
     else
         echo "Reinitialized existing Sib store in $SIB_DIR" >&2
