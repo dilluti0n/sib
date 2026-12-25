@@ -99,12 +99,9 @@ assert_eq "" "$(sib tool run </dev/null)" \
     "tool run prints nothing for no calls"
 
 printf '[]' >"$SIB_DIR/tools/tools.json"
-assert_contains "$(env -u PLM_TOOLS sib status)" "Tools:    $SIB_DIR/tools/tools.json" \
-    "PLM_TOOLS defaults to \$SIB_DIR/tools/tools.json"
-rm -f "$SIB_DIR/tools/tools.json"
-
 assert_eq "" "$(env -u PLM_TOOLS sib status | grep Tools: || :)" \
-    "PLM_TOOLS stays unset without tools.json"
+    "sib does not use a tools.json that is not configured"
+rm -f "$SIB_DIR/tools/tools.json"
 
 assert_eq "ok" \
     "$(printf '%s' '{"command":"echo ok"}' | "$SOURCE_DIR/contrib/tools/bash")" \

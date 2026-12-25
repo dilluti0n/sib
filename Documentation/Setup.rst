@@ -113,6 +113,17 @@ request::
 Without one, no auth is sent. ``PLM_HEADER_CMD`` overrides the
 selected vendor's command.
 
+Tools
+-----
+
+The model can call tools once ``sib.tools`` names a JSON file that
+defines them. ``sib ask`` runs a call as ``$SIB_DIR/tools/<name>``,
+without asking you first. ``contrib/tools`` in the source has one that
+runs bash::
+
+    cp -R contrib/tools ~/.sib
+    sib config set sib.tools '~/.sib/tools/tools.json'
+
 Ask
 ---
 
