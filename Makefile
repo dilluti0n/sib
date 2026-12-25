@@ -15,25 +15,22 @@ RST2MAN = $(shell command -v rst2man 2>/dev/null)
 MAN_SRC = $(patsubst %.rst,%,$(wildcard Documentation/*.[1-9].rst))
 # A tarball ships the built pages without their .rst
 MAN = $(sort ${MAN_SRC} $(wildcard Documentation/*.[1-9]))
-WEBD_SRC = $(wildcard webd/*.go webd/*.html) webd/go.mod webd/go.sum
-
-OAUTH_SRC = $(wildcard oauth/*.go) oauth/go.mod
 
 all: sibwebd sib-oauth $(if ${RST2MAN},doc)
 
-sib-oauth: ${OAUTH_SRC}
-	cd oauth && go build -buildvcs=false -trimpath -o ../$@ .
+sib-oauth:
+	${MAKE} -C oauth
 
-sibwebd: ${WEBD_SRC}
-	cd webd && go build -buildvcs=false -trimpath -o ../$@ .
+sibwebd:
+	${MAKE} -C webd
 
 tarball: doc
 	rm -rf ${PN}
-	mkdir -p ${PN}/Documentation ${PN}/webd ${PN}/oauth
+	mkdir -p ${PN}/Documentation
 	cp -Rp ${SIB} ${PLM} ${LIB} tools Makefile README.md COPYING ${PN}
 	cp -p ${MAN} ${PN}/Documentation
-	cp -p ${WEBD_SRC} ${PN}/webd
-	cp -p ${OAUTH_SRC} ${PN}/oauth
+	${MAKE} -C webd dist DISTDIR=../${PN}/webd
+	${MAKE} -C oauth dist DISTDIR=../${PN}/oauth
 	echo '${VERSION}' >${PN}/VERSION
 	tar -cf ${PN}.tar ${PN}
 	gzip -f ${PN}.tar
@@ -48,8 +45,22 @@ doc: ${MAN}
 lint:
 	shellcheck -S info ${LINT}
 
-lint-webd format-webd:
-	${MAKE} -C webd ${@:-webd=}
+GO_DIRS := $(patsubst %/go.mod,%,$(wildcard */go.mod))
+GO_LINT := $(addprefix lint-,${GO_DIRS})
+GO_FORMAT := $(addprefix format-,${GO_DIRS})
+GOLINES = go run github.com/golangci/golines@v0.16.1 -m 100 --base-formatter gofmt
+
+.PHONY: lint-go format-go ${GO_LINT} ${GO_FORMAT}
+lint-go: ${GO_LINT}
+format-go: ${GO_FORMAT}
+
+${GO_LINT}: lint-%:
+	go -C $* vet ./...
+	@out=$$(${GOLINES} -l $*) || exit 1; \
+	if test -n "$$out"; then echo "$$out"; exit 1; fi
+
+${GO_FORMAT}: format-%:
+	${GOLINES} -w $*
 
 lint-pi format-pi:
 	${MAKE} -C pi ${@:-pi=}
@@ -60,17 +71,16 @@ lint-doc:
 
 test: ${T} test-webd test-oauth
 
-test-oauth:
-	cd oauth && go test .
-
-test-webd:
-	cd webd && go test .
+test-webd test-oauth:
+	${MAKE} -C $(@:test-%=%) test
 
 ${T}:
 	@bash $@
 
 clean:
-	rm -f *.tar.gz ${MAN_SRC} sibwebd sib-oauth
+	rm -f *.tar.gz ${MAN_SRC}
+	${MAKE} -C webd clean
+	${MAKE} -C oauth clean
 
 install: sibwebd sib-oauth uninstall $(if ${RST2MAN},doc)
 	mkdir -p ${DESTDIR}${PREFIX}/bin ${DESTDIR}${PREFIX}/libexec/sib-core
@@ -92,4 +102,4 @@ uninstall:
 		rm -f -- "${DESTDIR}${MANDIR}/man$${m##*.}/$${m##*/}"; \
 	done
 
-.PHONY: all install uninstall tarball doc clean lint lint-webd format-webd lint-pi format-pi lint-doc test test-webd test-oauth ${T}
+.PHONY: all sibwebd sib-oauth install uninstall tarball doc clean lint lint-pi format-pi lint-doc test test-webd test-oauth ${T}
