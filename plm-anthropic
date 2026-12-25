@@ -21,8 +21,7 @@ request() {
     fi
     jq -sc --arg model "$PLM_MODEL" --argjson tools "$tools" \
         --argjson max "${PLM_MAX_TOKENS:-4096}" --argjson stream "${PLM_USE_STREAM:-true}" \
-        --argjson thinking "${PLM_THINKING:-null}" \
-        --arg temp "${PLM_TEMP:-}" --arg top "${PLM_TOP_P:-}" '
+        --argjson thinking "${PLM_THINKING:-null}" '
         # Anthropic takes ids matching ^[a-zA-Z0-9_-]+$; other vendors ids,
         # such as call_x|fc_y, may not. Map both ends of a pair alike.
         def id: .call_id | gsub("[^a-zA-Z0-9_-]"; "_") | .[:64];
@@ -58,9 +57,7 @@ request() {
           then .messages[-1].content[-1].cache_control = {type: "ephemeral"}
           else . end
         | if $thinking != null then .thinking = $thinking else . end
-        | if $tools != null then .tools = $tools else . end
-        | if $temp != "" then .temperature = ($temp | tonumber) else . end
-        | if $top != "" then .top_p = ($top | tonumber) else . end'
+        | if $tools != null then .tools = $tools else . end'
 }
 
 # message_stop carries no response. Reassemble the blocks by index, parsing

@@ -92,10 +92,6 @@ plm_to_request() {
        --argjson tools "$tools" \
        --arg model "$PLM_MODEL" \
        --argjson stream "${PLM_USE_STREAM:-true}" \
-       --arg temp "${PLM_TEMP:-}" \
-       --arg top_p "${PLM_TOP_P:-}" \
-       --arg fpen "${PLM_FREQ_PENALTY:-}" \
-       --arg ppen "${PLM_PRES_PENALTY:-}" \
        '{
           model: $model,
           input: [ .[] |
@@ -124,11 +120,7 @@ plm_to_request() {
           store: false,
           reasoning: {summary: $reasoning_summary}
         }
-        | if $tools != null then .tools = $tools else . end
-        | if $temp  != "" then .temperature       = ($temp  | tonumber) else . end
-        | if $top_p != "" then .top_p             = ($top_p | tonumber) else . end
-        | if $fpen  != "" then .frequency_penalty = ($fpen  | tonumber) else . end
-        | if $ppen  != "" then .presence_penalty  = ($ppen  | tonumber) else . end' \
+        | if $tools != null then .tools = $tools else . end' \
        <<<"$input"
 }
 
