@@ -44,7 +44,7 @@ cmd_pending() {
 cmd_run() {
     [[ $# -eq 0 ]] || { usage >&2; exit 1; }
 
-    local calls=() call name id out
+    local calls=() call name id out dir=${PLM_TOOLS:-}
 
     while IFS= read -r call || [[ -n $call ]]; do
         [[ -n $call ]] || continue
@@ -56,16 +56,19 @@ cmd_run() {
         name=$(jq -r 'select(.type == "function_call") | .name // empty' <<<"$call") ||
             die "invalid input: $call"
         [[ -n $name ]] || die "not a function_call: $call"
-        [[ -n ${PLM_TOOLS:-} ]] || die 'no tools configured'
+        [[ -n $dir ]] || die 'no tools configured'
         # prevent ../../../bin/sh
-        [[ $name != */* && -f $PLM_TOOLS/$name && -x $PLM_TOOLS/$name ]] ||
-            die "no such tool: $PLM_TOOLS/$name"
+        [[ $name != */* && -f $dir/$name && -x $dir/$name ]] ||
+            die "no such tool: $dir/$name"
     done
+
+    # A nested sib must resolve these again, especially if it changes vendor.
+    unset PLM_ENDPOINT PLM_MODEL PLM_HEADER_CMD SIB_API_CMD PLM_TOOLS
 
     for call in ${calls[@]+"${calls[@]}"}; do
         name=$(jq -r .name <<<"$call")
         id=$(jq -r .call_id <<<"$call")
-        out=$(jq -j '.content // ""' <<<"$call" | "$PLM_TOOLS/$name" 2>&1) || :
+        out=$(jq -j '.content // ""' <<<"$call" | "$dir/$name" 2>&1) || :
         jq -nc --arg id "$id" --arg out "$out" \
             '{type: "function_call_output", call_id: $id, content: $out}'
     done

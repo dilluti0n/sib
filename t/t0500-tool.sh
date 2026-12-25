@@ -122,6 +122,22 @@ assert_eq "" "$(env -u PLM_TOOLS sib status | grep Tools: || :)" \
 rm -f "$SIB_DIR/tools/tools.json"
 sib config set sib.tools "$tools"
 
+# Run the bundled bash tool, but let the nested sib use the store's tools.
+sib config set vendor.other.endpoint https://other.invalid
+sib config set vendor.other.model alternate
+sib config set vendor.other.apiCmd 'sib plm anthropic'
+cat >"$RUNTIME/sib-vendor-probe" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$SIB_VENDOR" "$PLM_ENDPOINT" "$PLM_MODEL" "$SIB_API_CMD" "$PLM_HEADER_CMD" "$PLM_TOOLS"
+EOF
+chmod +x "$RUNTIME/sib-vendor-probe"
+call=$(jq -nc '{type:"function_call", call_id:"c", name:"bash",
+    content:({command:"echo $SIB_VENDOR; SIB_VENDOR=other sib vendor-probe"} | tojson)}')
+assert_eq "$(printf '%s\n' openai other https://other.invalid alternate 'sib plm anthropic' '' "$tools")" \
+    "$(SIB_VENDOR=openai PLM_HEADER_CMD='echo parent' PLM_TOOLS="$RUNTIME/tools" \
+        sib tool run <<<"$call" | jq -r .content)" \
+    "sib inside a tool resolves its own vendor settings and tools"
+
 bash_tool=$SOURCE_DIR/tools/bash
 assert_eq "ok" \
     "$(printf '%s' '{"command":"echo ok"}' | "$bash_tool")" \
