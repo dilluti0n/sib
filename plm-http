@@ -13,7 +13,6 @@ stderr and exit 1.
   -D     Write the response headers to <file>, as curl -D does
   -H     Extra request header, may be repeated
 PLM_HEADER_CMD prints the auth headers; without it, none are sent.
-PLM_RETRY sets the retries on transient errors (default 3).
 EOF
 }
 
@@ -51,7 +50,7 @@ headers() {
 }
 
 curl -sS -N -i --suppress-connect-headers -H @<(headers) \
-     --retry "${PLM_RETRY:-3}" --retry-delay 1 \
+     --retry 3 --retry-delay 1 \
      --data-binary @- "$PLM_ENDPOINT" | {
     shopt -s nocasematch
 
