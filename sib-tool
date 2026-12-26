@@ -65,10 +65,17 @@ cmd_run() {
     # A nested sib must resolve these again, especially if it changes vendor.
     unset PLM_ENDPOINT PLM_MODEL PLM_HEADER_CMD SIB_API_CMD PLM_TOOLS
 
+    tmp=  # not local, for the trap
+    trap 'rm -f "$tmp"' EXIT
     for call in ${calls[@]+"${calls[@]}"}; do
         name=$(jq -r .name <<<"$call")
         id=$(jq -r .call_id <<<"$call")
-        out=$(jq -j '.content // ""' <<<"$call" | "$dir/$name" 2>&1) || :
+        # Not $(...): it waits for whatever the tool left running, too. That
+        # may still write, so do not reuse the file for the next call.
+        tmp=$(mktemp) || die 'fail to create a temporary file'
+        jq -j '.content // ""' <<<"$call" | "$dir/$name" >"$tmp" 2>&1 || :
+        out=$(<"$tmp")
+        rm -f "$tmp"
         # Not --arg: Linux limits an argument to 128 KiB
         printf %s "$out" | jq -Rsc --arg id "$id" \
             '{type: "function_call_output", call_id: $id, content: .}'

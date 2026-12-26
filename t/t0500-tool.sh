@@ -106,6 +106,18 @@ assert_eq "200000" \
         sib tool run | jq '.content | length')" \
     "tool run keeps an output larger than an argument can be"
 
+cat >"$tools/leave" <<'EOF'
+#!/usr/bin/env bash
+sleep 10 &
+echo $!
+EOF
+chmod +x "$tools/leave"
+left=$(printf '%s\n' '{"type":"function_call","call_id":"c1","name":"leave","content":"{}"}' |
+    sib tool run | jq -r .content)
+# It is still there only if tool run did not wait for it
+assert_eq "alive" "$(kill "$left" 2>/dev/null && echo alive)" \
+    "tool run does not wait for a process the tool left behind"
+
 expect_input_fail \
     "tool run fails on an unknown tool" \
     '{"type":"function_call","call_id":"c1","name":"nope","content":"{}"}' \
