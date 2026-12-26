@@ -13,6 +13,9 @@
 #   SIB_TEST_DOCKER=true
 #                 run the tests that need docker, which are slow and build
 #                 an image, too
+#   SIB_TEST_API_LIVE=true
+#                 run the tests that send requests to a real API, with the
+#                 credentials of your own store, too
 #
 
 set -Eeuo pipefail
