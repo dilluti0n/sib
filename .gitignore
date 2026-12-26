@@ -2,3 +2,5 @@ sib-*.tar.gz
 Documentation/*.[1-9]
 pi/node_modules
 /sibwebd
+/sib-oauth
+/oauth/sib-oauth

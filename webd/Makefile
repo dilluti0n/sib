@@ -1,10 +1,22 @@
-GOLINES = go run github.com/golangci/golines@v0.16.1 -m 100 --base-formatter gofmt
+SRC = $(wildcard *.go *.html) go.mod go.sum
+BIN = ../sibwebd
 
-lint:
-	go vet .
-	out=$$(${GOLINES} -l .) && test -z "$$out"
+all: $(BIN)
 
-format:
-	${GOLINES} -w .
+$(BIN): $(SRC) Makefile
+	go build -buildvcs=false -trimpath -o $@ .
 
-.PHONY: lint format
+test:
+	go test .
+
+dist:
+	mkdir -p "$(DISTDIR)"
+	cp -p Makefile $(SRC) "$(DISTDIR)"
+
+clean:
+	rm -f $(BIN)
+
+lint format:
+	${MAKE} -C .. $@-$(notdir $(CURDIR))
+
+.PHONY: all test dist clean lint format

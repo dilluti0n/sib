@@ -266,7 +266,8 @@ cp "$SOURCE_DIR/sib" "$RUNTIME/"
 cp -R "$SOURCE_DIR/tools" "$RUNTIME/"
 
 for program in "$SOURCE_DIR"/sib-*; do
-    [[ -f $program ]] || continue
+    # t0650 builds the Go helper from source, like t0800 does for sibwebd.
+    [[ -f $program && ${program##*/} != sib-oauth ]] || continue
     cp "$program" "$RUNTIME/"
 done
 
