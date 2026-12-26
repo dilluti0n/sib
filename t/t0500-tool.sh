@@ -96,6 +96,16 @@ assert_eq $'c1\nc2' \
         sib tool run | jq -r .call_id)" \
     "tool run answers every call in order"
 
+cat >"$tools/big" <<'EOF'
+#!/usr/bin/env bash
+printf '%0200000d' 0
+EOF
+chmod +x "$tools/big"
+assert_eq "200000" \
+    "$(printf '%s\n' '{"type":"function_call","call_id":"c1","name":"big","content":"{}"}' |
+        sib tool run | jq '.content | length')" \
+    "tool run keeps an output larger than an argument can be"
+
 expect_input_fail \
     "tool run fails on an unknown tool" \
     '{"type":"function_call","call_id":"c1","name":"nope","content":"{}"}' \

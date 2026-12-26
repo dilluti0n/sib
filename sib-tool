@@ -69,8 +69,9 @@ cmd_run() {
         name=$(jq -r .name <<<"$call")
         id=$(jq -r .call_id <<<"$call")
         out=$(jq -j '.content // ""' <<<"$call" | "$dir/$name" 2>&1) || :
-        jq -nc --arg id "$id" --arg out "$out" \
-            '{type: "function_call_output", call_id: $id, content: $out}'
+        # Not --arg: Linux limits an argument to 128 KiB
+        printf %s "$out" | jq -Rsc --arg id "$id" \
+            '{type: "function_call_output", call_id: $id, content: .}'
     done
 }
 
