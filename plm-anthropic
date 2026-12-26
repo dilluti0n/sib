@@ -41,14 +41,17 @@ request() {
                     {role:"assistant", block:{type:"redacted_thinking", data:.["anthropic:data"]}}
                 else empty end
             else error("unsupported trace: \(.type)") end;
-        reduce (.[] | block) as $b (
+        def add($b):
+            if .messages[-1].role == $b.role then .messages[-1].content += [$b.block]
+            else .messages += [{role:$b.role, content:[$b.block]}] end;
+        reduce (.[] | block | if .role == "developer" then .role = "system" else . end) as $b (
             {model:$model, max_tokens:$max, stream:$stream, messages:[]};
-            if $b.role == "system" or $b.role == "developer" then
-                if .messages != [] then error("system instructions must precede messages")
-                else .system += [$b.block] end
-            elif $b.role != "user" and $b.role != "assistant" then error("unsupported role")
-            elif .messages[-1].role == $b.role then .messages[-1].content += [$b.block]
-            else .messages += [{role:$b.role, content:[$b.block]}] end)
+            if $b.role == "system" and .messages == [] then .system += [$b.block]
+            elif ["system", "user", "assistant"] | index([$b.role]) | not then error("unsupported role")
+            # Anthropic takes a later system message only after a user turn
+            elif $b.role == "user" and .messages[-1].role == "system" then
+                .messages[-1] as $s | del(.messages[-1]) | add($b) | .messages += [$s]
+            else add($b) end)
         # Caching is opt-in. One breakpoint on the last block caches the
         # whole prefix, tools and system included; the next request finds
         # it by looking back. Thinking blocks cannot take one.

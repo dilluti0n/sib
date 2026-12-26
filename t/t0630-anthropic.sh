@@ -48,6 +48,29 @@ chain=$(printf '%s\n' '{"type":"reasoning","summary":"t","anthropic:signature":"
 sib rev-jsonl "$chain" | sib plm anthropic 3>/dev/null >/dev/null
 assert_eq '[]' "$(cache_points)" 'a thinking block takes no breakpoint'
 
+# Leading system messages go to the top-level field. Anthropic takes a
+# later one only between a user turn and the reply to it.
+shape() {
+    jq -c '[[.system[]?.text], (.messages[] | [.role, (.content[] | .text // .type)])]' "$FIX/request"
+}
+msg() {
+    printf '{"type":"message","role":"%s","content":"%s"}\n' "$1" "$2"
+}
+call='{"type":"function_call","call_id":"c","name":"bash","content":"{}"}'
+output='{"type":"function_call_output","call_id":"c","content":"ok"}'
+{ msg system s1; msg developer s2; msg user u1; msg assistant a1
+  msg system s3; msg user u2; } | sib plm anthropic 3>/dev/null >/dev/null
+assert_eq '[["s1","s2"],["user","u1"],["assistant","a1"],["user","u2"],["system","s3"]]' \
+    "$(shape)" 'a system message after a reply goes after the next user turn'
+assert_eq '["messages.3.content.0"]' "$(cache_points)" 'marks a last system message for caching'
+{ msg user u1; msg system s1; msg user u2; msg system s2; msg assistant a1; msg user u3; } |
+    sib plm anthropic 3>/dev/null >/dev/null
+assert_eq '[[],["user","u1","u2"],["system","s1","s2"],["assistant","a1"],["user","u3"]]' \
+    "$(shape)" 'system messages within a user turn go to its end'
+{ msg user u1; echo "$call"; msg system s1; echo "$output"; } | sib plm anthropic 3>/dev/null >/dev/null
+assert_eq '[[],["user","u1"],["assistant","tool_use"],["user","tool_result"],["system","s1"]]' \
+    "$(shape)" 'a system message does not split a tool call from its output'
+
 export CTYPE=text/event-stream
 cat >"$FIX/body" <<'EOF'
 event: message_start
