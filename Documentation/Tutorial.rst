@@ -44,7 +44,7 @@ user turn.
 If you're happy with the reply, give it a name::
 
     sib save eva-3.0-go-off
-    sib save -l               # List saved names
+    sib log --refs-only --oneline    # List saved names
 
 The saved name can be addressed with ``-p`` (and other commands like
 ``sib log`` ...)::
