@@ -61,7 +61,6 @@ const usage = {
 const plain = { fg: (_, s) => s, bg: (_, s) => s, bold: (s) => s };
 
 export const models = [{ provider: "x", id: "m", api: "xapi" }];
-export const modelsSet = [];
 export const errors = [];
 export const statuses = [];
 
@@ -119,10 +118,6 @@ export function start(manager = create()) {
 	install({
 		on: (name, f) => (ev[name] = f),
 		registerCommand: (name, c) => (ev[name] = c.handler),
-		setModel: async (m) => {
-			modelsSet.push(m.id);
-			return true;
-		},
 	});
 	return sm;
 }

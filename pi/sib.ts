@@ -720,7 +720,7 @@ async function checkout(
 ) {
 	await ctx.waitForIdle();
 	const chain = hash ? await readChain(hash) : [];
-	const registry = ctx.modelRegistry;
+	const { model, modelRegistry: registry } = ctx;
 	const lookup: Lookup = (id) => registry.getAll().find((m) => m.id === id);
 	await ctx.newSession({
 		async setup(sm) {
@@ -734,13 +734,7 @@ async function checkout(
 		},
 		async withSession(ctx) {
 			if (editorText !== undefined) ctx.ui.setEditorText(editorText);
-			// Any tool's <prefix>:model names the model.
-			const id = chain
-				.map(
-					({ trace }) => Object.entries(trace).find(([k]) => k.split(":").at(-1) === "model")?.[1],
-				)
-				.findLast(Boolean);
-			const model = id && ctx.modelRegistry.getAvailable().find((m) => m.id === id);
+			// A new session starts with the default model; keep the current one.
 			if (model) await session.pi?.setModel(model);
 		},
 	});
