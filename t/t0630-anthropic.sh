@@ -70,6 +70,10 @@ assert_eq '[[],["user","u1","u2"],["system","s1","s2"],["assistant","a1"],["user
 { msg user u1; echo "$call"; msg system s1; echo "$output"; } | sib plm anthropic 3>/dev/null >/dev/null
 assert_eq '[[],["user","u1"],["assistant","tool_use"],["user","tool_result"],["system","s1"]]' \
     "$(shape)" 'a system message does not split a tool call from its output'
+{ msg system ''; msg user u1; msg assistant ' \n'; msg system s1; msg assistant ''; msg user u2; } |
+    sib plm anthropic 3>/dev/null >/dev/null
+assert_eq '[[],["user","u1","u2"],["system","s1"]]' "$(shape)" \
+    'blank text is left out, and does not end a user turn'
 
 export CTYPE=text/event-stream
 cat >"$FIX/body" <<'EOF'

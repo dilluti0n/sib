@@ -27,7 +27,10 @@ request() {
         def id: .call_id | gsub("[^a-zA-Z0-9_-]"; "_") | .[:64];
         def block:
             if (.type // "message") == "message" then
-                {role, block:{type:"text", text:.content}}
+                # Anthropic refuses a request with a blank text anywhere in it
+                if .content // "" | test("\\S") then
+                    {role, block:{type:"text", text:.content}}
+                else empty end
             elif .type == "function_call" then
                 {role:"assistant", block:{type:"tool_use", id:id, name,
                     input:(.content | fromjson)}}
