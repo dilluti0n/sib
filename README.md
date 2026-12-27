@@ -1,6 +1,6 @@
 # Sib
 
-An LLM client built on Git.
+An AI client built on Git.
 
 ```console
 $ sib ask <<<'Name a text editor. One word.'
@@ -17,24 +17,20 @@ $ sib log --graph --all
 b202035 message: user: Name a text editor. One word.
 ├─f0ef72f (vim) message: assistant: Vim
 └─8ab5a6c (HEAD, scratch) message: assistant: Emacs
-```
-
-It [refused to say
-Emacs](https://x.com/dilluti0n/status/2137219202662719560), so I
-edited the reply.
-
-`~/.sib` is a plain Git repository, and each message is a commit:
-
-```console
 $ git -C ~/.sib show HEAD:content
 Emacs
 ```
 
-Sib can run bash commands too :)
+The model
+[refused](https://x.com/dilluti0n/status/2137219202662719560) to say
+Emacs and made me edit its reply.
+
+Sib can run bash commands too. [Any executable can be a
+tool](./Documentation/Setup.rst#tools), but bash and a Linux box
+turned out to be all I need.
 
 These days I do pretty much everything on my computer through
-`sibwebd`, Sib's web UI. Turns out all you need is a bash tool and a
-Linux box.
+`sibwebd`, Sib's web UI.
 
 ## Install
 
