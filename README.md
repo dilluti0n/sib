@@ -1,42 +1,66 @@
 # Sib
 
-Sib is a git-based LLM client. Each conversation is a chain of git
-commits, so you can fork from any turn, save it, and fetch or push it
-like any git ref.
+An LLM client built on Git.
+
+```console
+$ sib ask <<<'Name a text editor. One word.'
+Vim
+$ sib save vim
+Saved f0ef72f to vim
+$ sib ask -rp HEAD~1
+Vim
+$ sib ask -rp HEAD~1
+Vim
+$ EDITOR='sed -i s/Vim/Emacs/' sib edit HEAD
+8ab5a6cab6e6793d53042c06d7edb34ccfcabad1
+$ sib log --graph --all
+b202035 message: user: Name a text editor. One word.
+├─f0ef72f (vim) message: assistant: Vim
+└─8ab5a6c (HEAD, scratch) message: assistant: Emacs
+```
+
+It [refused to say
+Emacs](https://x.com/dilluti0n/status/2137219202662719560), so I
+edited the reply.
+
+`~/.sib` is a plain Git repository, and each message is a commit:
+
+```console
+$ git -C ~/.sib show HEAD:content
+Emacs
+```
+
+Sib can run bash commands too :)
+
+These days I do pretty much everything on my computer through
+`sibwebd`, Sib's web UI. Turns out all you need is a bash tool and a
+Linux box.
+
+## Install
+
+Needs bash, git, [jq](https://jqlang.org/) and curl, and Go to build.
 
     git clone https://git.dilluti0n.com/sib.git && cd sib
     make PREFIX="$HOME/.local" install   # or: sudo make install
     sib init
-    sib config set vendor.openai.headerCmd \
-        'printf "Authorization: Bearer %s\n" "$OPENAI_API_KEY"'
 
-Requires bash >= 3.2, git >= 2.33, [jq](https://jqlang.org/) >= 1.6,
-curl, awk and coreutils, and Go >= 1.22 to build.
+Then [connect a subscription or API key](./Documentation/Setup.rst#auth).
 
-- Setup (vendors, auth): [Documentation/Setup.rst](./Documentation/Setup.rst)
-- Tutorial, and why: [Documentation/Tutorial.rst](./Documentation/Tutorial.rst)
-- Tips: [Documentation/Tips.rst](./Documentation/Tips.rst)
-- Trace format: [Documentation/KeyFormat.rst](./Documentation/KeyFormat.rst)
-- Latest release: https://github.com/dilluti0n/sib/releases/latest
-- Shared conversations: https://github.com/sib-project/hub
-- Issue tracker: https://github.com/dilluti0n/sib/issues
-- Email: sib-project@dilluti0n.com
+The bash tool runs without confirmation by default. [How to disable
+it](./Documentation/Setup.rst#tools).
 
-## Usage
+## Documentation
 
-    echo 'Why did Evangelion end like that?' | sib ask
-    sib log                       # read the conversation
-    sib ask -rp HEAD~1            # regenerate the last reply
-    echo '...' | sib ask -p HEAD~2  # fork from an earlier turn
-    sib save eva                  # name it
-    sib switch -f eva             # keep eva moving with sib ask
-    sib status
-    sibwebd                       # read it in the browser, and ask
+- [Setup](./Documentation/Setup.rst): dependencies, vendors, auth, tools
+- [Tutorial](./Documentation/Tutorial.rst), and why it exists
+- [Tips](./Documentation/Tips.rst)
+- [sibrevisions(7)](./Documentation/sibrevisions.7.rst): how to name
+  chains (`HEAD~2`, `vim@{1}`, ...)
+- [Trace format](./Documentation/KeyFormat.rst)
 
-    sib <cmd> -h
-
-See [sibrevisions(7)](./Documentation/sibrevisions.7.rst) for how to name
-chains (`HEAD~2`, `eva@{1}`, ...).
+[Releases](https://github.com/dilluti0n/sib/releases/latest) ·
+[Issues](https://github.com/dilluti0n/sib/issues) ·
+<sib-project@dilluti0n.com>
 
 ---
 
