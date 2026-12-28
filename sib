@@ -7,7 +7,10 @@ set -o pipefail
 : "${SIB_DIR:=$HOME/.sib}"
 export SIB_DIR
 
+readonly COMMIT_NAME='Sibyl'
+readonly COMMIT_EMAIL='sib@local'
 readonly COMMIT_DATE='999999999 +0000'
+readonly COMMIT_WHO="$COMMIT_NAME <$COMMIT_EMAIL> $COMMIT_DATE"
 readonly KEY_RE='^[A-Za-z_][A-Za-z0-9._:-]*$'
 
 die() {
@@ -17,10 +20,10 @@ die() {
 }
 
 lgit() {
-    env GIT_AUTHOR_NAME='Sibyl' \
-        GIT_COMMITTER_NAME='Sibyl' \
-        GIT_AUTHOR_EMAIL='sib@local' \
-        GIT_COMMITTER_EMAIL='sib@local' \
+    env GIT_AUTHOR_NAME="$COMMIT_NAME" \
+        GIT_COMMITTER_NAME="$COMMIT_NAME" \
+        GIT_AUTHOR_EMAIL="$COMMIT_EMAIL" \
+        GIT_COMMITTER_EMAIL="$COMMIT_EMAIL" \
         git --git-dir="$SIB_DIR" "$@"
 }
 
@@ -163,7 +166,7 @@ cmd_chain_jsonl() {
     # A stream cut short by a bad line would leave a fast-import crash
     # report in the store; start it only on a complete stream.
     jq -Rnrj --arg parent "$parent" --arg re "$KEY_RE" \
-        --arg who 'Sibyl <sib@local>' --arg date "$COMMIT_DATE" '
+        --arg who "$COMMIT_WHO" '
         def data: "data \(utf8bytelength)\n\(.)\n";
         def trace($n):
             (try fromjson catch error("invalid JSON at line \($n)")) as $t |
@@ -179,7 +182,7 @@ cmd_chain_jsonl() {
         # end keeps any ref from being written.
         [(to_entries[] | (.key + 1) as $n | (.value | trace($n)) as $t |
             "commit refs/sib\nmark :\($n)\n",
-            "author \($who) \($date)\ncommitter \($who) \($date)\ndata 0\n",
+            "author \($who)\ncommitter \($who)\ndata 0\n",
             (if $n > 1 then "from :\($n - 1)\n" elif $parent != "" then "from \($parent)\n" else empty end),
             "deleteall\n",
             ($t | to_entries[] | "M 100644 inline \(.key)\n", (.value | data)),
