@@ -14,14 +14,8 @@ chain_ish="${1:-HEAD}"
 chain=$(sib rev-parse "$chain_ish")
 [[ -z $chain ]] && die Invalid: "$chain_ish"
 
-# List to rebase
-rev_list=()
-found=0
-while IFS= read -r rev; do
-    [ "$rev" = "$chain" ] && found=1
-    (( found )) && rev_list+=("$rev")
-done < <(sib rev-list HEAD)
-(( found )) || die "$chain_ish not in HEAD chain"
+head=$(sib rev-parse HEAD)
+sib rev-list HEAD | grep -x "$chain" >/dev/null || die "$chain_ish not in HEAD chain"
 
 WORKDIR=$(mktemp -d /tmp/sib.XXXXXX)
 trap 'rm -rf $WORKDIR' EXIT
@@ -56,22 +50,13 @@ awk -v blob="$blob" -v OFS='\t' '
 mv -f -- $NTRACE $TRACE
 
 # Edit target chain
-parent=$(sib ls-chain "${rev_list[0]}" | awk '$1=="parent"{print $2}') || die
-trace=$(cat $TRACE | sib mktrace) || die
-if [[ -z $parent ]]; then
-    parent=$(sib chain-trace "$trace") || die
-else
-    parent=$(sib chain-trace -p "$parent" "$trace") || die
-fi
+parent=$(sib ls-chain "$chain" | awk '$1=="parent"{print $2}') || die
+trace=$(sib mktrace < $TRACE) || die
+new=$(sib chain-trace ${parent:+-p "$parent"} "$trace") || die
 
 # print edited chain's hash to stdout
-echo "$parent"
+echo "$new"
 
 # Rebase else onto target
-for (( i = 1; i < ${#rev_list[@]}; i++ )); do
-    [[ -z $parent ]] && die cannot find parent on index $i
-    trace=$(sib ls-chain "${rev_list[i]}" | awk '$1=="trace"{print $2}') || die
-    parent=$(sib chain-trace -p "$parent" "$trace") || die
-done
-
-sib update-ref -m "edit $chain_ish" HEAD "$parent"
+tip=$(sib pick-chain -p "$new" "$chain..$head") || die
+sib update-ref -m "edit $chain_ish" HEAD "$tip"
