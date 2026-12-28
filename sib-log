@@ -6,13 +6,14 @@ set -euo pipefail
 
 usage() {
     cat <<EOF
-usage: sib log [--oneline] [--json|--jsonl|--graph] [--all]
+usage: sib log [--oneline] [--json|--jsonl] [--graph] [--all]
                [--reflog=<ref>]... [--refs-only] [--ends] [<range>...]
   Show chains with HEAD and saved names, root first (default HEAD)
   --oneline    Show short hash and summary; omit trace in JSON
-  --json       Emit an array of {hash,parent,names,head,summary,trace}
+  --json       Emit an array of {hash,parent,graph_parent,names,head,summary,trace}
+               graph_parent is the nearest shown ancestor, or null
   --jsonl      Emit the same nodes one per line
-  --graph      Draw forks with one compact line per chain
+  --graph      Draw forks; in JSON use graph order
   --all        Include all saved conversations and HEAD
   --reflog=<ref>   Include chains recorded in the reflog of <ref>
   --refs-only  Only show chains with saved names
@@ -21,7 +22,7 @@ usage: sib log [--oneline] [--json|--jsonl|--graph] [--all]
 EOF
 }
 
-mode=text oneline=false all=false refs_only=false ends=false
+mode=text graph=false oneline=false all=false refs_only=false ends=false
 reflogs=()
 while (($#)); do
     case $1 in
@@ -36,7 +37,8 @@ while (($#)); do
             reflogs+=("$ref") ;;
         --refs-only) refs_only=true ;;
         --ends) ends=true ;;
-        --json|--jsonl|--graph)
+        --graph) graph=true ;;
+        --json|--jsonl)
             if [[ $mode != text ]]; then usage >&2; exit 1; fi
             mode=${1#--} ;;
         --) shift; break ;;
@@ -64,25 +66,38 @@ if ((${#reflogs[@]})); then
 else
     ids=$(sib rev-list "$@")
 fi
-if $refs_only || $ends; then
-    # Filter before loading traces. Only the graph contracts edges;
-    # JSON retains the original parent even outside the selected range.
-    ids=$(awk -v mode="$mode" -v refs="$refs_only" -v ends="$ends" '
-        NR==FNR { if (NF) named[$2]=1; next }
-        NF { row[++n]=$0; children[$3]++ }
-        END {
-            for (i=1; i<=n; i++) {
-                $0=row[i]
-                root=!($3 in nearest)
-                nearest[$1]=(root ? "" : nearest[$3])
-                if (refs=="true" && !($1 in named)) continue
-                if (ends=="true" && !root && children[$1]) continue
-                if (mode=="graph") print $1, $2, nearest[$1]
-                else print
-                nearest[$1]=$1
+
+# Keep both the actual parent and the nearest visible ancestor. Lay out
+# the selected ids before reading traces so text and JSON use the same tree.
+ids=$(awk -v refs="$refs_only" -v ends="$ends" -v graph="$graph" '
+    NR==FNR { if (NF) named[$2]=1; next }
+    NF { row[++count]=$0; children[$3]++ }
+    END {
+        for (i=1; i<=count; i++) {
+            $0=row[i]
+            root=!($3 in nearest)
+            p=nearest[$1]=(root ? "" : nearest[$3])
+            if (refs=="true" && !($1 in named)) continue
+            if (ends=="true" && !root && children[$1]) continue
+            nearest[$1]=$1
+            line=$1 "\t" $2 "\t" $3 "\t" p
+            if (graph=="false") print line
+            else { child[p, ++n[p]]=$1; label[$1]=line }
+        }
+        # Indent at forks only.
+        for (i=n[""]; i>0; i--) stack[++top]=child["",i]
+        while (top) {
+            id=stack[top]; print label[id] "\t" indent[top] edge[top]
+            prefix=indent[top] tail[top]; top--
+            for (i=n[id]; i>0; i--) {
+                stack[++top]=child[id,i]
+                indent[top]=prefix
+                edge[top]=(n[id]==1 ? "" : i==n[id] ? "└─" : "├─")
+                tail[top]=(n[id]==1 ? "" : i==n[id] ? "  " : "│ ")
             }
-        }' <(printf '%s\n' "$refs") - <<<"$ids")
-fi
+        }
+    }' <(printf '%s\n' "$refs") - <<<"$ids")
+
 traces() {
     [[ -n $ids ]] || return 0
     awk '{ id[NR]=$1 } END { for (i=NR; i; i--) print id[i] }' <<<"$ids" |
@@ -90,7 +105,7 @@ traces() {
 }
 
 rows() {
-    traces | jq -nrc --arg mode "$mode" --argjson brief "$oneline" \
+    traces | jq -nrc --arg mode "$mode" --argjson brief "$oneline" --argjson graph "$graph" \
                 --arg head "$head" --rawfile ids <(printf '%s' "$ids") \
                 --rawfile refs <(printf '%s' "$refs") "$(<"$(dirname -- "${BASH_SOURCE[0]}")/vis.jq")"'
         def line1:
@@ -118,44 +133,21 @@ rows() {
         (reduce ($refs | split("\n")[] | split(" ")) as [$ref,$id]
             ({}; .[$id] += [($ref | ltrimstr("refs/conv/"))])) as $names |
         foreach inputs as $t (-1; . + 1;
-            ($ids[.] | split(" ")) as [$hash,$short,$p] |
+            ($ids[.] | split("\t")) as [$hash,$short,$p,$up,$prefix] |
             ($names[$hash] // []) as $labels |
             ([(if $hash == $head then "HEAD" else empty end), $labels[]]
                 | if length == 0 then "" else " (" + join(", ") + ")" end) as $decor |
             if $mode == "text" then
-                if $brief then "\($short)\($decor) \($t | summary | vis)"
+                if $graph then $prefix + $short + $decor + " " + ($t | summary | gsub("[[:cntrl:]]"; " ") | .[:96])
+                elif $brief then "\($short)\($decor) \($t | summary | vis)"
                 else (if . > 0 then "\n---\n\n" else "" end) + ($t | full($hash + $decor) | vis) end
-            elif $mode == "graph" then
-                [$hash, $p, ($short + $decor + " " + ($t | summary | gsub("[[:cntrl:]]"; " ") | .[:96]))] | join("\t")
             else
                 {hash:$hash, parent:(if $p == "" then null else $p end),
+                 graph_parent:(if $up == "" then null else $up end),
                  names:$labels, head:($hash == $head), summary:($t | summary)} |
                 if $brief then . else . + {trace:$t} end
             end)
     '
 }
 
-# Indent at forks only. A range may omit the parent of its first node.
-graph() {
-    awk -F '\t' '
-        { p=($2 in label ? $2 : ""); child[p, ++n[p]]=$1; label[$1]=$3 }
-        END {
-            for (i=n[""]; i>0; i--) stack[++top]=child["",i]
-            while (top) {
-                id=stack[top]; print indent[top] edge[top] label[id]
-                prefix=indent[top] tail[top]; top--
-                for (i=n[id]; i>0; i--) {
-                    stack[++top]=child[id,i]
-                    indent[top]=prefix
-                    edge[top]=(n[id]==1 ? "" : i==n[id] ? "└─" : "├─")
-                    tail[top]=(n[id]==1 ? "" : i==n[id] ? "  " : "│ ")
-                }
-            }
-        }'
-}
-
-case $mode in
-    json) rows | jq -s . ;;
-    graph) rows | graph ;;
-    *) rows ;;
-esac
+if [[ $mode == json ]]; then rows | jq -s .; else rows; fi

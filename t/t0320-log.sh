@@ -33,7 +33,8 @@ assert_eq 'start second' "$(sib log --json | jq -r 'map(.trace.content)|join(" "
 assert_eq "$root" "$(sib log --json "$root..$a" | jq -r '.[0].parent')" 'range preserves excluded parent in JSON'
 assert_contains "$(sib log --graph "$root..$a")" 'first' 'graph displays range without parent'
 assert_eq 3 "$(sib log --all --oneline | awk 'END { print NR }')" 'plain log can include all tips'
-expect_fail 'conflicting renderers rejected' sib log --graph --json
+expect_fail 'conflicting JSON formats rejected' sib log --jsonl --json
+assert_eq null "$(sib log --json "$root..$a" | jq '.[0].graph_parent')" 'range starts at a graph root'
 
 mid=$(sib chain-jsonl -p "$a" <<<'{"role":"user","content":"middle"}')
 left=$(sib chain-jsonl -p "$mid" <<<'{"role":"assistant","content":"left"}')
@@ -41,8 +42,15 @@ right=$(sib chain-jsonl -p "$a" <<<'{"role":"assistant","content":"right"}')
 rows=$(sib log --ends --json "$left" "$right")
 assert_eq 'left right start' "$(jq -r 'map(.trace.content)|sort|join(" ")' <<<"$rows")" 'ends leave out forks'
 assert_eq "$mid" "$(jq -r --arg l "$left" '.[]|select(.hash==$l).parent' <<<"$rows")" 'filtered JSON keeps original parent'
+assert_eq "$root" "$(jq -r --arg l "$left" '.[]|select(.hash==$l).graph_parent' <<<"$rows")" 'graph parent skips hidden chains'
 graph=$(sib log --ends --graph "$left" "$right")
 assert_eq 2 "$(grep -c -e '^├─' -e '^└─' <<<"$graph")" 'graph reconnects tips to root'
+rows=$(sib log --ends --graph --json "$left" "$right")
+assert_eq "$(jq -c . <<<"$rows")" "$(sib log --jsonl --graph --ends "$left" "$right" | jq -sc .)" 'graph JSON and JSONL agree'
+assert_eq "$(sed -E 's/^.*message: /message: /' <<<"$graph")" \
+    "$(jq -r '.[].summary' <<<"$rows")" 'JSON follows graph order'
+assert_eq "$(sib log --ends --json "$left" "$right" | jq -c 'sort_by(.hash)')" \
+    "$(jq -c 'sort_by(.hash)' <<<"$rows")" 'graph order does not change JSON fields'
 assert_eq "$a $left" "$(sib log --ends --jsonl "$root..$left" | jq -sr 'map(.hash)|join(" ")')" 'ends are relative to the range'
 assert_eq "$a" "$(sib log --refs-only --ends --jsonl "$root..$left" | jq -r .hash)" 'refs-only narrows ends'
 

@@ -29,6 +29,7 @@ assert_contains "$flat" '(-dash, topic/a)' 'aliases share a row'
 assert_eq 2 "$(sib log --refs-only --oneline topic/a | awk 'END { print NR }')" 'explicit tip limits saved nodes'
 assert_eq 2 "$(sib log --all --refs-only --graph | grep -c -e '^├─' -e '^└─')" 'fork survives hidden intermediate node'
 assert_eq "$mid" "$(sib log --refs-only --json "$root..$a" | jq -r '.[0].parent')" 'JSON keeps original parent'
+assert_eq "$root" "$(sib log --refs-only --json topic/a | jq -r '.[-1].graph_parent')" 'graph parent skips unnamed chains'
 assert_eq '' "$(sib log --refs-only --graph "$mid^!")" 'unnamed range is empty'
 
 for flag in -l -v -lv --list; do
