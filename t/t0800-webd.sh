@@ -31,6 +31,11 @@ curl -s --retry 10 --retry-connrefused --retry-delay 1 -o /dev/null "$url/"
 
 assert_contains "$(curl -sS "$url/")" '<form action="/">' 'the index is a form to start'
 
+# The text of the index, with single spaces
+index() {
+    curl -sS "$url/" | sed 's/<[^>]*>//g' | tr -s '[:space:]' ' '
+}
+
 html=$(curl -sS "$url/?r=$tip")
 assert_contains "$html" "id=\"$root\">" 'every trace has an anchor'
 assert_contains "$html" "<div class=\"trace user\" id=\"$root\">" 'marks who wrote a message'
@@ -39,7 +44,7 @@ assert_contains "$text" $'\na\n&lt;b&gt;\n'"user ${root:0:12}" 'shows a message,
 assert_contains "$text" "f function_call a value ... ${call:0:12}" 'cuts a long value'
 assert_contains "$html" '<span class="preview">{&#34;cmd&#34;: &lt;x&gt;}</span>' \
     'lists a step in one line'
-assert_contains "$text" $'\nwhy it is longer than the header\n\n'"reasoning ${why:0:12}" \
+assert_contains "$text" $'why it is longer than the header\n\n'"reasoning ${why:0:12}" \
     'shows a summary as text if there is no content'
 assert_contains "$html" '<strong>later</strong> &lt;file&gt;' \
     'renders an answer, but not HTML in it'
@@ -85,7 +90,7 @@ blank=$(ask --data-binary ' ' "$url/?r=$new" | sed -n 's/^chain //p')
 assert_eq ' ' "$(sib show "$blank~1:content")" 'a blank question is sent as it is'
 assert_contains "$(ask --data-binary x "$url/?r=$root..$tip")" 'bad parent' 'ask takes no range'
 assert_contains "$(ask --data-binary x "$url/?r=nothing")" 'bad parent' 'ask reports an error'
-assert_contains "$(curl -sS "$url/")" '<b>failed</b> x</a>' 'and the index does'
+assert_contains "$(index)" ' failed x ' 'and the index does'
 assert_eq 'request from another site' \
     "$(curl -sS -H 'Origin: http://evil.example' --data-binary x "$url/")" \
     'another site cannot ask'
@@ -115,9 +120,8 @@ export GATE="$TMPDIR_ROOT/gate"
 restart MOCK_SEND_HOOK='trap "echo killed >&2; exit 1" TERM
     echo early >&3; echo $$ >"$GATE.pid"; while [ ! -e "$GATE" ]; do sleep 0.1; done'
 html=$(curl -sS "$url/")
-assert_match "$html" \
-    "<a href=\"/\?r=$blank\">a &lt;b&gt;</a>" \
-    'the index still lists the jobs of a server before'
+assert_contains "$html" "\"/?r=$blank\"" 'the index still lists the jobs of a server before'
+assert_contains "$html" "title=\"$root\">a &lt;b&gt;</a>" 'under what they started from'
 assert_contains "$html" "\"/?r=$again\"" 'and each fork'
 assert_not_contains "$html" "\"/?r=$new\"" 'but not what they went on from'
 job=$(curl -sS --data-binary 'slow <q>' "$url/?r=$tip")
@@ -125,7 +129,7 @@ wait_for test -s "$GATE.pid"
 assert_eq early "$(events "$job" 0.5 2>/dev/null || :)" 'a job streams the display'
 html=$(curl -sS "$url/")
 assert_contains "${html#*</form>}" "<a href=\"/?job=$job\">" 'the index links to a running job'
-assert_contains "$html" '<b>running</b> slow &lt;q&gt;</a>' \
+assert_contains "$(index)" ' running slow &lt;q&gt; ' \
     'below the form, with the question'
 html=$(curl -sS "$url/?job=$job")
 assert_contains "$html" "data-job=\"$job\" data-question=\"slow &lt;q&gt;\"" 'a page follows a job'
@@ -137,7 +141,7 @@ assert_contains "$answer" "chain $new"$'\ndone' 'a job outlives its reader'
 assert_eq "chain $new"$'\ndone ' "$(events "$job")" 'and keeps only what is not in the chain'
 assert_contains "$(curl -sS "$url/?job=$job")" "id=\"$new\">" \
     'a page of it has what is done already'
-assert_contains "$(curl -sS "$url/")" "<a href=\"/?r=$new\">" \
+assert_contains "$(curl -sS "$url/")" "\"/?r=$new\"" \
     'the index lists its chain once done'
 
 rm "$GATE" "$GATE.pid"
@@ -173,7 +177,7 @@ while read -r pid; do
 done <"$GATE.left"
 assert_match "$answer" $'\nchain [0-9a-f]{40}\nfailed fatal: no such tool: [^\n]*\n\ndone $' \
     'a job ends before what it leaves behind, with the error after its last chain'
-assert_contains "$(curl -sS "$url/")" '<b>failed</b> **later** &lt;file&gt;' \
+assert_contains "$(index)" ' failed **later** &lt;file&gt;' \
     'the index shows what was sent again'
 
 restart PATH=/nonexistent

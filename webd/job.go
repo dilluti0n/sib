@@ -100,8 +100,7 @@ func (j *job) Failed() bool {
 	return len(j.events) > 0 && j.events[len(j.events)-1].name == "failed"
 }
 
-// historyRef has the last chain of each job in its reflog, with the title
-// of its page. That outlives the server, and keeps the chains from git gc.
+// The reflog keeps the last chain of each job across restarts and git gc.
 const historyRef = "refs/webd/HEAD"
 
 func (j *job) record() {
@@ -109,39 +108,11 @@ func (j *job) record() {
 	if chain == j.Parent {
 		return
 	}
-	nodes, _ := readLog(chain)
-	title := cmp.Or(firstQuestion(nodes), "sibwebd")
-	cmd := exec.Command("sib", "update-ref", "-m", title, historyRef, chain)
+	cmd := exec.Command("sib", "update-ref", "-m", j.Title, historyRef, chain)
 	cmd.Stderr = os.Stderr
 	// Ctrl+C stops the job, but not this
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Run()
-}
-
-type past struct {
-	Hash, Title string
-}
-
-// history gives the jobs that are done, newest first, but not those that
-// another one went on from.
-func history() []past {
-	// Fails if there is none yet
-	out, _ := exec.Command("sib", "git", "log", "-g", "-n", "500",
-		"--format=%H %gs", historyRef, "--").Output()
-	var list []past
-	args := []string{"git", "merge-base", "--independent"}
-	for _, line := range strings.Split(strings.TrimSuffix(string(out), "\n"), "\n") {
-		if hash, title, ok := strings.Cut(line, " "); ok {
-			list = append(list, past{hash, title})
-			args = append(args, hash)
-		}
-	}
-	out, err := exec.Command("sib", args...).Output()
-	tips := strings.Fields(string(out))
-	list = slices.DeleteFunc(list, func(p past) bool {
-		return err == nil && !slices.Contains(tips, p.Hash)
-	})
-	return list[:min(len(list), 50)]
 }
 
 var (
