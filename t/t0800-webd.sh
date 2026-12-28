@@ -44,13 +44,13 @@ assert_contains "$text" $'\na\n&lt;b&gt;\n'"user ${root:0:12}" 'shows a message,
 assert_contains "$text" "f function_call a value ... ${call:0:12}" 'cuts a long value'
 assert_contains "$html" '<span class="preview">{&#34;cmd&#34;: &lt;x&gt;}</span>' \
     'lists a step in one line'
-assert_contains "$text" $'why it is longer than the header\n\n'"reasoning ${why:0:12}" \
+assert_contains "$text" $'why it is longer than the header\n'"reasoning ${why:0:12}" \
     'shows a summary as text if there is no content'
 assert_contains "$html" '<strong>later</strong> &lt;file&gt;' \
     'renders an answer, but not HTML in it'
 assert_contains "$html" '1~2, 3~4' 'keeps tildes'
 assert_contains "$html" '<td>b</td>' 'renders a table'
-assert_not_contains "$html" 'javascript:' 'drops a javascript: link'
+assert_not_contains "$html" 'href="javascript:' 'drops a javascript: link'
 assert_eq "$html" "$(curl -sS "$url/?r=topic/a")" 'takes a name too'
 
 assert_contains "$html" "<details class=\"trace\" id=\"$call\">" 'folds a call'
@@ -59,6 +59,20 @@ assert_contains "$html" "<div class=\"trace assistant\" id=\"$tip\">" 'does not 
 html=$(curl -sS "$url/?r=$root..topic/a")
 assert_not_contains "$html" "id=\"$root\">" 'takes a range'
 assert_contains "$html" "id=\"$tip\">" 'a range ends at its tip'
+
+# Edit the trace <chain> to the text <text>, in the chain of $tip
+edit() {
+    curl -sS --data-binary "$2" "$url/edit?r=$tip&h=$1"
+}
+assert_eq "$tip" "$(edit "$root" $'a\n<b>')" 'an edit that changes nothing gives the same chain'
+new=$(edit "$why" $'because\n')
+assert_eq $'because\n.' "$(sib show "$new~2:summary"; echo .)" 'edits what the page shows as text'
+assert_eq "$root" "$(sib rev-parse "$new~3")" 'keeps what is before'
+assert_eq "$(sib log --json "$tip~2..$tip" | jq 'map(.trace)')" \
+    "$(sib log --json "$new~2..$new" | jq 'map(.trace)')" 'and the traces after'
+new=$(edit "$root" first)
+assert_eq 'first 4' "$(sib show "$new~3:content") $(commit_count "$new")" 'edits the first trace'
+assert_eq 'no such trace in the chain' "$(edit "$new" x)" 'only edits a trace of the chain'
 
 # Print the events of a job: the display as it is, others as "<name> <data>"
 events() {

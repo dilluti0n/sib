@@ -192,6 +192,48 @@ func show(w http.ResponseWriter, r *http.Request) {
 	page.ExecuteTemplate(w, "page", v)
 }
 
+// sib runs a command that prints a chain.
+func sib(input []byte, args ...string) (string, error) {
+	cmd := exec.Command("sib", args...)
+	cmd.Stdin = bytes.NewReader(input)
+	cmd.Stderr = os.Stderr
+	out, err := cmd.Output()
+	return strings.TrimSpace(string(out)), err
+}
+
+// edit replaces the text of the trace ?h= in the chain ?r=, and answers with
+// the chain that has the same traces after it. The old chain stays.
+func edit(w http.ResponseWriter, r *http.Request) {
+	text, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	tip, hash := r.URL.Query().Get("r"), r.URL.Query().Get("h")
+	nodes, err := readLog(tip)
+	i := slices.IndexFunc(nodes, func(n node) bool { return n.Hash == hash })
+	if err != nil || i < 0 {
+		http.Error(w, "no such trace in the chain", http.StatusBadRequest)
+		return
+	}
+	nodes[i].Trace[nodes[i].Body()] = string(text)
+	trace, _ := json.Marshal(nodes[i].Trace)
+
+	args := []string{"chain-jsonl"}
+	if i > 0 {
+		args = append(args, "-p", nodes[i-1].Hash)
+	}
+	chain, err := sib(trace, args...)
+	if err == nil {
+		chain, err = sib(nil, "pick-chain", "-p", chain, hash+".."+tip)
+	}
+	if err != nil {
+		http.Error(w, "cannot edit the chain", http.StatusInternalServerError)
+		return
+	}
+	io.WriteString(w, chain)
+}
+
 // A browser may drop a connection that is silent for some seconds, as
 // Firefox does after any change of the network, even of a container.
 const pingInterval = 2 * time.Second
@@ -300,6 +342,7 @@ func main() {
 		}
 		io.WriteString(w, startJob(r.URL.Query().Get("r"), string(question)).ID)
 	})
+	http.HandleFunc("POST /edit", edit)
 	http.HandleFunc("GET /job/{id}", follow)
 	http.HandleFunc("POST /job/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
 		j := findJob(r.PathValue("id"))

@@ -40,7 +40,13 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .meta { margin: .3em 0; text-align: right; }
 .meta, summary { opacity: .6; }
 .hash { color: inherit; text-decoration: none; }
-.hash:hover, .hash:focus { text-decoration: underline; }
+.meta button {
+    padding: 0; border: 0; font: inherit; color: inherit; background: none; cursor: pointer;
+}
+:is(.hash, .meta button):is(:hover, :focus) { text-decoration: underline; }
+.trace:not(.editing) :is(.source, .save, .cancel), .editing :is(.text, pre, .edit) { display: none; }
+/* A job is adding to the chain */
+body:has(form[hidden]) .meta button { display: none; }
 summary { cursor: pointer; }
 details.trace { margin: 0; }
 details.trace[open] { margin: .5em 0 1em; }
@@ -73,10 +79,15 @@ nav .root { margin-top: .6em; }
 {{define "trace"}}{{$body := .Body}}{{with .Markdown}}<div class="text">{{.}}</div>
 {{else}}<pre>
 {{index .Trace $body}}</pre>
-{{end}}<div class="meta">
+{{end}}<textarea class="source">
+{{index .Trace $body}}</textarea>
+<div class="meta">
 {{- range $key, $value := .Trace}}{{if ne $key $body -}}
 <span title="{{$key}}: {{$value}}">{{shortify $value}}</span> {{end}}{{end -}}
-<a class="hash" href="/?r={{.Hash}}">{{slice .Hash 0 12}}</a></div>
+<a class="hash" href="/?r={{.Hash}}">{{slice .Hash 0 12}}</a>
+<button class="edit">edit</button>
+<button class="save">save</button>
+<button class="cancel">cancel</button></div>
 {{end}}
 
 {{define "ask"}}<form action="/{{with .Tip}}?r={{.}}{{end}}"{{with .Job}}
@@ -104,6 +115,12 @@ function show(cls, text) {
     pre.textContent = text;
     form.before(div);
     return div;
+}
+
+async function load(range) {
+    const res = await fetch("/?r=" + range);
+    if (!res.ok) throw new Error(await res.text());
+    return new DOMParser().parseFromString(await res.text(), "text/html");
 }
 
 // Hand the events at url to their handlers, one after another, until "done".
@@ -155,8 +172,7 @@ async function ask(question, id) {
     // Each id sib ask gives puts the turns up to it in place of the raw
     // stream so far
     const step = async (id) => {
-        const html = await (await fetch("/?r=" + (tip && tip + "..") + id)).text();
-        const doc = new DOMParser().parseFromString(html, "text/html");
+        const doc = await load((tip && tip + "..") + id);
         live.before(...doc.querySelectorAll(".trace"));
         turn?.remove();
         tip = id;
@@ -203,6 +219,42 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     fetch("/job/" + job + "/cancel", { method: "POST" }).catch(() => {});
 });
+
+// Edit a trace in place. It and those after it get new hashes
+async function edit(trace, action) {
+    const source = trace.querySelector(".source");
+    if (action === "save" && source.value !== source.defaultValue) {
+        const tip = new URL(form.action).searchParams.get("r");
+        const res = await fetch("/edit?r=" + tip + "&h=" + trace.id, { method: "POST", body: source.value });
+        const text = await res.text();
+        if (!res.ok) return alert(text);
+        const doc = await load(text);
+        const old = [...document.querySelectorAll(".trace[id]")];
+        old.splice(0, old.indexOf(trace));
+        const traces = [...doc.querySelectorAll(".trace")].slice(-old.length);
+        old.forEach((e, i) => {
+            traces[i].open = e.open;
+            e.replaceWith(traces[i]);
+        });
+        form.setAttribute("action", "/?r=" + text);
+        document.title = doc.title;
+        history.pushState(null, "", "/?r=" + text);
+        return;
+    }
+    source.value = source.defaultValue;
+    trace.classList.toggle("editing", action === "edit");
+    source.style.minHeight = source.scrollHeight + "px";
+    source.focus({ preventScroll: true });
+}
+document.addEventListener("click", (e) => {
+    if (e.target.matches(".meta button")) edit(e.target.closest(".trace"), e.target.className);
+});
+document.addEventListener("keydown", (e) => {
+    if (!e.target.matches(".source") || e.isComposing) return;
+    if (e.key === "Escape") edit(e.target.closest(".trace"), "cancel");
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) edit(e.target.closest(".trace"), "save");
+});
+
 form.onsubmit = (e) => {
     e.preventDefault();
     ask(input.value);
