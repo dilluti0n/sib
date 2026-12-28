@@ -49,8 +49,9 @@ func shortify(s string) string {
 }
 
 type node struct {
-	Hash  string
-	Trace map[string]string
+	Hash        string
+	GraphParent string `json:"graph_parent"`
+	Trace       map[string]string
 }
 
 func (n node) IsMessage() bool {
@@ -103,14 +104,29 @@ func (n node) Markdown() template.HTML {
 	return template.HTML(b.String())
 }
 
-func readLog(rng string) (nodes []node, err error) {
-	cmd := exec.Command("sib", "log", "--json", rng)
+func readLog(args ...string) (nodes []node, err error) {
+	cmd := exec.Command("sib", append([]string{"log", "--json"}, args...)...)
 	cmd.Stderr = os.Stderr
 	out, err := cmd.Output()
 	if err == nil {
 		err = json.Unmarshal(out, &nodes)
 	}
 	return nodes, err
+}
+
+func history() []node {
+	rows, _ := readLog("--reflog="+historyRef, "--ends", "--graph")
+	// Each root is followed by its tips. Put the newest tree first.
+	var list []node
+	for end := len(rows); end > 0; {
+		root := end - 1
+		for root > 0 && rows[root].GraphParent != "" {
+			root--
+		}
+		list = append(list, rows[root:end]...)
+		end = root
+	}
+	return list
 }
 
 // firstQuestion gives the first text of the user in one line, or "".
@@ -129,7 +145,7 @@ type view struct {
 	Nodes []node
 	Job   *job
 	Jobs  []*job // running or failed
-	Past  []past
+	Past  []node
 }
 
 func (v view) Tip() string {

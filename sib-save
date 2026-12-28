@@ -9,7 +9,7 @@ usage() {
 usage: sib save [-h] <name> [<chain-ish>]
        sib save -d <name>
 
-Save <chain-ish> as <name> (default: HEAD). View saved chains with sib log --refs-only --oneline.
+Save <chain-ish> as <name> (default: HEAD). View saved chains with sib log --all --refs-only --oneline.
   -d    Delete <name>
   -h    Show this help
 EOF
