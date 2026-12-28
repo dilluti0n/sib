@@ -46,6 +46,15 @@ assert_eq 2 "$(grep -c -e '^├─' -e '^└─' <<<"$graph")" 'graph reconnects
 assert_eq "$a $left" "$(sib log --ends --jsonl "$root..$left" | jq -sr 'map(.hash)|join(" ")')" 'ends are relative to the range'
 assert_eq "$a" "$(sib log --refs-only --ends --jsonl "$root..$left" | jq -r .hash)" 'refs-only narrows ends'
 
+sib update-ref refs/webd/HEAD "$left"
+sib update-ref refs/webd/HEAD "$right"
+rows=$(sib log --reflog=refs/webd/HEAD --ends --json)
+assert_eq 'left right start' "$(jq -r 'map(.trace.content)|sort|join(" ")' <<<"$rows")" 'walk past and present tips without adding HEAD'
+assert_eq 6 "$(sib log --reflog=refs/webd/HEAD --all --json | jq length)" 'reflog combines with all'
+assert_eq 3 "$(sib log --reflog=topic/a --reflog=HEAD --json | jq length)" 'multiple named reflogs combine'
+assert_eq 6 "$(sib log --reflog=refs/webd/HEAD --json "$b" | jq length)" 'reflog combines with explicit tips'
+expect_fail 'empty reflog name rejected' sib log --reflog=
+
 esc=$(sib chain-jsonl -p "$b" <<<'{"role":"tool","content":"x\u001b]99;p=?;\u0007y\tz\r\u009bw\nnext"}')
 assert_eq 0 "$(sib log "$esc" | tr -d '\t\n' | LC_ALL=C grep -c '[[:cntrl:]]')" 'text log escapes control characters'
 assert_contains "$(sib log "$esc")" $'x^[]99;p=?;^Gy\tz^MM-^[w\nnext' 'text log keeps tab and newline'
