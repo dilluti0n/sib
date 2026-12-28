@@ -760,8 +760,8 @@ async function edit(ctx: ExtensionCommandContext, hash: string, current?: string
 	if (!isText(trace)) return ctx.ui.notify("Only text messages can be edited", "error");
 	const content = await ctx.ui.editor(`Edit ${hash.slice(0, 10)}`, trace.content);
 	if (content === undefined || content === trace.content) return;
-	const rest = chain.slice(i + 1).map((c) => c.trace);
-	await checkout(ctx, await commit(chain[i - 1]?.hash, [{ ...trace, content }, ...rest]));
+	const edited = await commit(chain[i - 1]?.hash, [{ ...trace, content }]);
+	await checkout(ctx, await sib(["pick-chain", "-p", edited, `${hash}..${current}`]));
 }
 
 async function saveAs(ctx: ExtensionCommandContext, hash: string) {
