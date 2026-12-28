@@ -13,7 +13,7 @@ usage: sib log [--oneline] [--json|--jsonl|--graph] [--all] [--refs-only] [<rang
   --jsonl      Emit the same nodes one per line
   --graph      Draw forks with one compact line per chain
   --all        Include all saved conversations and HEAD
-  --refs-only  Only show chains with saved names (default range: --all)
+  --refs-only  Only show chains with saved names
   -h           Show this help
 EOF
 }
@@ -37,7 +37,7 @@ done
 
 refs=$(sib ls-refs refs/conv/)
 head=$(sib git rev-parse --verify -q HEAD) || head=
-if $all || { $refs_only && (($# == 0)); }; then
+if $all; then
     set -- --glob=refs/conv/ "$@"
     [[ -z $head ]] || set -- HEAD "$@"
 elif (($# == 0)); then
