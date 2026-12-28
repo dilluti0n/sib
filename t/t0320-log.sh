@@ -35,6 +35,17 @@ assert_contains "$(sib log --graph "$root..$a")" 'first' 'graph displays range w
 assert_eq 3 "$(sib log --all --oneline | awk 'END { print NR }')" 'plain log can include all tips'
 expect_fail 'conflicting renderers rejected' sib log --graph --json
 
+mid=$(sib chain-jsonl -p "$a" <<<'{"role":"user","content":"middle"}')
+left=$(sib chain-jsonl -p "$mid" <<<'{"role":"assistant","content":"left"}')
+right=$(sib chain-jsonl -p "$a" <<<'{"role":"assistant","content":"right"}')
+rows=$(sib log --ends --json "$left" "$right")
+assert_eq 'left right start' "$(jq -r 'map(.trace.content)|sort|join(" ")' <<<"$rows")" 'ends leave out forks'
+assert_eq "$mid" "$(jq -r --arg l "$left" '.[]|select(.hash==$l).parent' <<<"$rows")" 'filtered JSON keeps original parent'
+graph=$(sib log --ends --graph "$left" "$right")
+assert_eq 2 "$(grep -c -e '^├─' -e '^└─' <<<"$graph")" 'graph reconnects tips to root'
+assert_eq "$a $left" "$(sib log --ends --jsonl "$root..$left" | jq -sr 'map(.hash)|join(" ")')" 'ends are relative to the range'
+assert_eq "$a" "$(sib log --refs-only --ends --jsonl "$root..$left" | jq -r .hash)" 'refs-only narrows ends'
+
 esc=$(sib chain-jsonl -p "$b" <<<'{"role":"tool","content":"x\u001b]99;p=?;\u0007y\tz\r\u009bw\nnext"}')
 assert_eq 0 "$(sib log "$esc" | tr -d '\t\n' | LC_ALL=C grep -c '[[:cntrl:]]')" 'text log escapes control characters'
 assert_contains "$(sib log "$esc")" $'x^[]99;p=?;^Gy\tz^MM-^[w\nnext' 'text log keeps tab and newline'

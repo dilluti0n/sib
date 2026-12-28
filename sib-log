@@ -6,7 +6,8 @@ set -euo pipefail
 
 usage() {
     cat <<EOF
-usage: sib log [--oneline] [--json|--jsonl|--graph] [--all] [--refs-only] [<range>...]
+usage: sib log [--oneline] [--json|--jsonl|--graph] [--all]
+               [--refs-only] [--ends] [<range>...]
   Show chains with HEAD and saved names, root first (default HEAD)
   --oneline    Show short hash and summary; omit trace in JSON
   --json       Emit an array of {hash,parent,names,head,summary,trace}
@@ -14,17 +15,19 @@ usage: sib log [--oneline] [--json|--jsonl|--graph] [--all] [--refs-only] [<rang
   --graph      Draw forks with one compact line per chain
   --all        Include all saved conversations and HEAD
   --refs-only  Only show chains with saved names
+  --ends       Only show roots and tips, not what is between
   -h           Show this help
 EOF
 }
 
-mode=text oneline=false all=false refs_only=false
+mode=text oneline=false all=false refs_only=false ends=false
 while (($#)); do
     case $1 in
         -h|--help) usage; exit 0 ;;
         --oneline) oneline=true ;;
         --all) all=true ;;
         --refs-only) refs_only=true ;;
+        --ends) ends=true ;;
         --json|--jsonl|--graph)
             if [[ $mode != text ]]; then usage >&2; exit 1; fi
             mode=${1#--} ;;
@@ -47,17 +50,23 @@ fi
 # Freeze the walk before reading traces so moving a ref cannot shift the
 # association between hashes and messages. rev-jsonl reverses its input.
 ids=$(sib rev-list --topo-order --no-commit-header --format='%H %h %P' "$@")
-if $refs_only; then
-    # Skip unnamed chains before loading their payloads. Only the renderer
-    # contracts edges; JSON retains the original commit parent.
-    ids=$(awk -v graph="$mode" '
+if $refs_only || $ends; then
+    # Filter before loading traces. Only the graph contracts edges;
+    # JSON retains the original parent even outside the selected range.
+    ids=$(awk -v mode="$mode" -v refs="$refs_only" -v ends="$ends" '
         NR==FNR { if (NF) named[$2]=1; next }
-        NF {
-            if ($1 in named) {
-                if (graph == "graph") print $1, $2, nearest[$3]
+        NF { row[++n]=$0; children[$3]++ }
+        END {
+            for (i=1; i<=n; i++) {
+                $0=row[i]
+                root=!($3 in nearest)
+                nearest[$1]=(root ? "" : nearest[$3])
+                if (refs=="true" && !($1 in named)) continue
+                if (ends=="true" && !root && children[$1]) continue
+                if (mode=="graph") print $1, $2, nearest[$1]
                 else print
                 nearest[$1]=$1
-            } else nearest[$1]=nearest[$3]
+            }
         }' <(printf '%s\n' "$refs") - <<<"$ids")
 fi
 traces() {
