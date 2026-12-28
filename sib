@@ -191,6 +191,39 @@ cmd_chain_jsonl() {
     sort -t: -k2 -n "$tmp/marks" | tail -n1 | cut -d' ' -f2
 }
 
+# pick-chain [-p <chain-ish>] <range>
+#
+# Stack the traces of <range> on <chain-ish>, or as a new conversation, and
+# print the tip. The traces are reused as they are, so none is read.
+cmd_pick_chain() {
+    local parent='' traces
+
+    if [[ $# -eq 3 && $1 == -p ]]; then
+        parent=$(cmd_rev_parse "$2") || exit 1
+        shift 2
+    fi
+    [[ $# -eq 1 && $1 != -* ]] || die 'usage: pick-chain [-p <chain-ish>] <range>'
+
+    traces=$(cmd_rev_list --no-commit-header --format=%T "$1") || exit 1
+    if [[ -z $traces ]]; then
+        [[ -n $parent ]] || die "empty range: $1"
+        echo "$parent"
+        return 0
+    fi
+
+    # As in chain-jsonl, the reset keeps any ref from being written
+    awk -v from="$parent" -v who="$COMMIT_WHO" '
+        {
+            print "commit refs/sib\nmark :" NR
+            print "author " who "\ncommitter " who "\ndata 0"
+            if (from != "") print "from " from
+            print "M 040000 " $1 " \n"
+            from = ":" NR
+        }
+        END { print "reset refs/sib\n\nget-mark " from }' <<<"$traces" |
+        lgit fast-import --quiet || die
+}
+
 cmd_ls_chain() {
     [[ $# -eq 1 ]] || die 'usage: ls-chain <chain-ish>'
 

@@ -2,7 +2,7 @@
 # Copyright 2026 Hee-Suk Kim <hskim@dilluti0n.com>
 # SPDX-License-Identifier: GPL-3.0-only
 
-test_description='Chain plumbing: chain-trace, chain-jsonl, ls-chain, rev-jsonl'
+test_description='Chain plumbing: chain-trace, chain-jsonl, pick-chain, ls-chain, rev-jsonl'
 
 . "$(dirname -- "$0")/test-lib.sh"
 
@@ -256,6 +256,30 @@ ${h[4]} function_call_output: out
 ${h[5]} [incomplete] message: assistant: cut
 ${h[6]} message" "$(sib log --oneline "$oneline_chain")" \
     "log --oneline prints \"<type>: <summary>\" per chain"
+
+# pick-chain
+numbers() {
+    sib rev-jsonl "$1" | jq -rs 'map(.content) | join(" ")'
+}
+picked=$(printf '{"content":"%s"}\n' 1 2 3 4 5 | sib chain-jsonl)
+base=$(printf '{"content":"base"}' | sib chain-jsonl)
+refs=$(sib git for-each-ref)
+new=$(sib pick-chain -p "$base" "$picked~3..$picked~1")
+assert_eq 'base 3 4' "$(numbers "$new")" 'pick-chain stacks a range on a chain'
+assert_eq "$(sib ls-chain "$picked~1" | grep ^trace)" "$(sib ls-chain "$new" | grep ^trace)" \
+    'pick-chain reuses the traces'
+assert_eq "$picked" "$(sib pick-chain "$picked")" 'a whole chain is picked from its root'
+assert_eq "$picked" "$(sib pick-chain -p "$picked~2" "$picked~2..$picked")" \
+    'picking a range in its place changes nothing'
+assert_eq '4' "$(numbers "$(sib pick-chain "$picked~1^!")")" 'without -p starts a conversation'
+assert_eq "$base" "$(sib pick-chain -p "$base" "$picked..$picked")" \
+    'an empty range leaves the parent as the tip'
+assert_eq "$refs" "$(sib git for-each-ref)" 'pick-chain moves no ref'
+expect_fail 'pick-chain needs something to pick' sib pick-chain "$picked..$picked"
+expect_fail 'pick-chain rejects an unknown range' sib pick-chain -p "$base" nothing
+expect_fail 'pick-chain rejects an unknown parent' sib pick-chain -p nothing "$picked"
+expect_fail 'pick-chain takes one range' sib pick-chain "$picked" "$base"
+expect_fail 'pick-chain takes no option' sib pick-chain --all
 
 long_chain=$(
     for i in $(seq 300); do

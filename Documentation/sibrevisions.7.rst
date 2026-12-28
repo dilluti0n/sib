@@ -62,7 +62,7 @@ on that chain, byte for byte. The split is at the first **:** outside
 
 Taken by **ask -p**, **switch**, **save** (target), **show**,
 **edit**, **tool pending**, **ls-chain**, **chain-trace -p**,
-**chain-jsonl -p** and the values of **update-ref**.
+**chain-jsonl -p**, **pick-chain -p** and the values of **update-ref**.
 
 Range
 -----
@@ -74,8 +74,8 @@ A *<range>* names a list of chains. It is a *<chain-ish>*,
 *<chain-ish>*; an empty side means HEAD. Arguments starting with **-** are
 passed to **git-rev-list**\ (1) as options.
 
-Taken by **rev-list**, **rev-jsonl** and **log**. **log** takes no
-options among them.
+Taken by **rev-list**, **rev-jsonl**, **log** and **pick-chain**. **log**
+takes no options among them, and **pick-chain** takes a single range.
 
 Name
 ----
