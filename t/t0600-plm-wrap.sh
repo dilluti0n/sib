@@ -88,6 +88,21 @@ assert_eq \
         PLM_MODEL=m PLM_USE_STREAM=false "$PLM_WRAP" -f plm -t request | jq -c .input)" \
     "plm-wrap treats lines without type as messages"
 
+refusal='{"model": "m1", "output": [
+  {"type": "reasoning", "summary": [], "encrypted_content": "ENC"},
+  {"type": "message", "role": "assistant", "content": [
+    {"type": "output_text", "text": "Well,"}, {"type": "refusal", "refusal": "I cannot help"}]}]}'
+status=0
+out=$("$PLM_WRAP" -f response -t plm <<<"$refusal" 2>"$TMPDIR_ROOT/err") || status=$?
+assert_eq '5:' "$status:$out" "plm-wrap fails on a refusal with nothing on stdout"
+assert_contains "$(<"$TMPDIR_ROOT/err")" 'refused: I cannot help' "plm-wrap reports the refusal"
+status=0
+out=$(sed 's/"type": "refusal"/"type": "new"/' <<<"$refusal" |
+    "$PLM_WRAP" -f response -t plm 2>"$TMPDIR_ROOT/err") || status=$?
+assert_eq '5:' "$status:$out" "plm-wrap fails on message content it does not know"
+assert_contains "$(<"$TMPDIR_ROOT/err")" 'unsupported message content: {"type":"new","refusal":"I cannot help"}' \
+    "plm-wrap shows the unknown message content"
+
 response_chain=$("$PLM_WRAP" -f response -t plm <<<"$raw_response" | sib chain-jsonl)
 
 assert_eq "3" "$(commit_count "$response_chain")" \

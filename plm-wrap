@@ -36,12 +36,16 @@ text_to_plm() {
 # One plm line per output item; see Documentation/KeyFormat.rst
 response_to_plm() {
     jq -c '
+      def text:
+          if .type == "output_text" or .type == "text" then .text
+          elif .type == "refusal" then error("refused: \(.refusal)")
+          else error("unsupported message content: \(tojson)") end;
       .model as $model
-      | .output[]
+      # Collect first, so that an error leaves nothing on stdout
+      | [.output[]
       | (if .type == "message" then
              {role,
-              content: ([.content[]? | select(.type == "output_text" or .type == "text") | .text]
-                        | join("\n\n"))}
+              content: ([.content[]? | text] | join("\n\n"))}
          elif .type == "function_call" then
              {call_id, name, content: .arguments}
          elif .type == "reasoning" then
@@ -56,7 +60,8 @@ response_to_plm() {
       | {type} + $item
         + (if .status != null and .status != "completed" then {status} else {} end)
         + {"sib:model": $model}
-      | with_entries(select(.value != null))'
+      | with_entries(select(.value != null))]
+      | .[]'
 }
 
 src_to_plm() {
