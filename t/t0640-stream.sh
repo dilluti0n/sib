@@ -91,6 +91,12 @@ class H(BaseHTTPRequestHandler):
         pass
     def do_POST(self):
         self.rfile.read(int(self.headers['Content-Length']))
+        if self.path == '/429':
+            self.send_response(429)
+            self.send_header('Content-Type', 'application/json')
+            self.end_headers()
+            self.wfile.write(b'{"error":"slow down"}')
+            return
         self.send_response(200)
         self.send_header('Content-Type', 'text/event-stream')
         self.end_headers()
@@ -148,6 +154,13 @@ gated() {
 sib chain-jsonl <<<'{"role":"user","content":"hi"}' | xargs sib update-ref HEAD
 gated anthropic /ant/gate
 gated openai /oai/gate
+
+# With --retry, curl -i prints every response in one stream, and the
+# status of the first one would decide.
+status=0
+err=$(PLM_ENDPOINT=$URL/429 plm-http 2>&1 <<<'{}') || status=$?
+assert_eq "1:HTTP 429 from $URL/429"$'\n''{"error":"slow down"}' "$status:$err" \
+    'a rate limit is reported once, without a retry'
 
 # Display goes to sib ask's stdout. A reader gone after one byte must not
 # lose a response larger than the pipe buffer.

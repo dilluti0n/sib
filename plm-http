@@ -50,7 +50,6 @@ headers() {
 }
 
 curl -sS -N -i --suppress-connect-headers -H @<(headers) \
-     --retry 3 --retry-delay 1 \
      --data-binary @- "$PLM_ENDPOINT" | {
     shopt -s nocasematch
 
