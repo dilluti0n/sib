@@ -115,7 +115,7 @@ response() {
                {type:"reasoning",summary:.thinking,"anthropic:signature":.signature}
            elif .type == "redacted_thinking" then
                {type:"reasoning","anthropic:data":.data}
-           else error("unsupported content block: \(.type)") end)
+           else error("unsupported content block: \(tojson)") end)
         + {"sib:model":$model}'
 }
 

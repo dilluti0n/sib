@@ -217,6 +217,9 @@ assert_eq "$head" "$(sib rev-parse HEAD)" 'a rejected response leaves HEAD alone
 unset CTYPE
 printf '{"model":"m","stop_reason":"max_tokens","content":[{"type":"tool_use"}]}' >"$FIX/body"
 expect_fail 'never runs a truncated tool call' sib ask -r
+printf '{"model":"m","stop_reason":"end_turn","content":[{"type":"new","x":1}]}' >"$FIX/body"
+assert_contains "$(sib ask -r 2>&1 || :)" 'unsupported content block: {"type":"new","x":1}' \
+    'shows a content block it does not know'
 
 # The last block is not necessarily the tool call.
 printf '%s\n' '{"model":"m","stop_reason":"tool_use","content":[{"type":"tool_use","name":"unavailable","input":{},"id":"c"},{"type":"text","text":"later"}]}' >"$FIX/body"
