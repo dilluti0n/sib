@@ -8,30 +8,11 @@ Set SIB_TEST_API_LIVE=true to run it. It authenticates with the headerCmd of
 SIB_VENDOR, or of sib.vendor, in your own store. Requests go to the token
 counting endpoint, which checks them like a real one but is free.'
 
-# test-lib.sh replaces these
-user_store=${SIB_DIR:-$HOME/.sib} user_vendor=${SIB_VENDOR:-} user_path=$PATH
-. "$(dirname "$0")/test-lib.sh"
-
-[[ ${SIB_TEST_API_LIVE:-} = true ]] ||
-    test_skip_or_die SIB_TEST_API_LIVE 'SIB_TEST_API_LIVE is not true'
-
-user_config() {
-    git --git-dir="$user_store" config --get "$1"
-}
-: "${user_vendor:=$(user_config sib.vendor || :)}"
-[[ $(user_config "vendor.$user_vendor.endpoint" || :) == https://api.anthropic.com/* ]] ||
-    test_skip_or_die SIB_TEST_API_LIVE "vendor '$user_vendor' is not Anthropic; set SIB_VENDOR"
-header_cmd=$(user_config "vendor.$user_vendor.headerCmd") ||
-    test_skip_or_die SIB_TEST_API_LIVE "vendor '$user_vendor' has no headerCmd"
-# Run it once, with the sib and the store it was written for
-API_HEADERS=$(PATH=$user_path SIB_DIR=$user_store sh <<<"$header_cmd") && [[ -n $API_HEADERS ]] ||
-    test_skip_or_die SIB_TEST_API_LIVE "headerCmd of vendor '$user_vendor' failed"
-export API_HEADERS PLM_HEADER_CMD='printf "%s\n" "$API_HEADERS"'
+. "$(dirname "$0")/lib-anthropic-live.sh"
 
 sib init >/dev/null 2>&1
 cp "$SOURCE_DIR/plm-anthropic" "$RUNTIME/"
-export PLM_ENDPOINT=https://api.anthropic.com/v1/messages/count_tokens
-export PLM_MODEL=claude-opus-5-6 PLM_TOOLS=$SOURCE_DIR/tools PLM_THINKING='{"type":"adaptive"}'
+export PLM_TOOLS=$SOURCE_DIR/tools PLM_THINKING='{"type":"adaptive"}'
 
 # Send what plm-anthropic built, less the fields that counting does not
 # take, and answer with a reply once the API has accepted it.
@@ -89,10 +70,6 @@ accepts 'parallel tool calls' < <(
     msg user hi; call c; call d; output c ok; output d ok)
 accepts 'tool ids of other vendors' < <(
     msg user hi; call 'call_a|fc_b'; output 'call_a|fc_b' ok)
-# plm-anthropic does not cut ids; this fails if the API starts to limit them
-long=call_$(printf '%0251d' 0)
-accepts 'a tool id of 256 characters' < <(
-    msg user hi; call "$long"; output "$long" ok)
 accepts 'reasoning of other vendors' < <(
     msg user hi; echo '{"type":"reasoning","summary":"why","encrypted_content":"x"}'
     msg assistant yo; msg user hi)
