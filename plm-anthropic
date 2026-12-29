@@ -24,7 +24,7 @@ request() {
         --argjson thinking "${PLM_THINKING:-null}" '
         # Anthropic takes ids matching ^[a-zA-Z0-9_-]+$; other vendors ids,
         # such as call_x|fc_y, may not. Map both ends of a pair alike.
-        def id: .call_id | gsub("[^a-zA-Z0-9_-]"; "_") | .[:64];
+        def id: .call_id | gsub("[^a-zA-Z0-9_-]"; "_");
         def block:
             if (.type // "message") == "message" then
                 # Anthropic refuses a request with a blank text anywhere in it

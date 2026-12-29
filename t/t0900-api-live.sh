@@ -87,9 +87,12 @@ accepts 'an empty tool output' < <(
     msg user hi; call c; output c '')
 accepts 'parallel tool calls' < <(
     msg user hi; call c; call d; output c ok; output d ok)
-long=call_$(printf '%070d' 0)
 accepts 'tool ids of other vendors' < <(
-    msg user hi; call 'call_a|fc_b'; output 'call_a|fc_b' ok; call "$long"; output "$long" ok)
+    msg user hi; call 'call_a|fc_b'; output 'call_a|fc_b' ok)
+# plm-anthropic does not cut ids; this fails if the API starts to limit them
+long=call_$(printf '%0251d' 0)
+accepts 'a tool id of 256 characters' < <(
+    msg user hi; call "$long"; output "$long" ok)
 accepts 'reasoning of other vendors' < <(
     msg user hi; echo '{"type":"reasoning","summary":"why","encrypted_content":"x"}'
     msg assistant yo; msg user hi)

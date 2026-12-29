@@ -151,7 +151,7 @@ chain=$(printf '%s\n' \
     "{\"type\":\"function_call_output\",\"call_id\":\"$long\",\"content\":\"ok\"}" |
     sib chain-jsonl -p HEAD~1)
 sib rev-jsonl "$chain" | sib plm anthropic 3>/dev/null >/dev/null
-assert_eq "[\"call_a_fc_b\",\"call_a_fc_b\",\"${long:0:64}\",\"${long:0:64}\"]" \
+assert_eq "[\"call_a_fc_b\",\"call_a_fc_b\",\"$long\",\"$long\"]" \
     "$(jq -c '[.messages[].content[] | .id // .tool_use_id // empty]' "$FIX/request")" \
     'tool ids are mapped to what Anthropic accepts, alike on both ends'
 
